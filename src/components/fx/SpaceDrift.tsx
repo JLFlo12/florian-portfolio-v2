@@ -1,6 +1,6 @@
 import { useEffect, useRef, type RefObject } from 'react';
 import { useTheme } from '@/contexts/ThemeContext';
-import { gsap, ScrollTrigger, prefersReducedMotion } from '@/lib/motion';
+import { gsap, ScrollTrigger, prefersReducedMotion, EASE } from '@/lib/motion';
 
 /* ───────────────────────────────────────────────────────────────
    Fin de l'accueil (compétences) : l'astronaute qui tombait derrière le
@@ -47,7 +47,8 @@ const offsetIn = (node: HTMLElement, root: HTMLElement) => {
 // Couleur du texte du thème ; étoiles plus discrètes en mode clair
 const TINTS = { dark: { color: 'hsl(36 36% 94%)', alpha: 1 }, light: { color: 'hsl(24 22% 8%)', alpha: 0.5 } };
 
-const SpaceDrift = ({ zone }: { zone: RefObject<HTMLElement> }) => {
+/** astronaut : false pour n'avoir que le champ d'étoiles (sur une longue liste, l'astronaute passerait sur le texte). */
+const SpaceDrift = ({ zone, astronaut = true }: { zone: RefObject<HTMLElement>; astronaut?: boolean }) => {
   const { theme } = useTheme();
   const canvas = useRef<HTMLCanvasElement>(null);
   const astro = useRef<HTMLDivElement>(null);
@@ -123,6 +124,7 @@ const SpaceDrift = ({ zone }: { zone: RefObject<HTMLElement> }) => {
   useEffect(() => {
     const el = astro.current;
     const area = zone.current;
+    if (!astronaut) return;
     const head = area?.querySelector('header');
     const title = head?.querySelector<HTMLElement>('h1, h2');
     if (!el || !area || !head || !title) return;
@@ -179,7 +181,7 @@ const SpaceDrift = ({ zone }: { zone: RefObject<HTMLElement> }) => {
         arrived = true;
         measure();
         place();
-        gsap.fromTo(el, { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 3, ease: 'power1.out' });
+        gsap.fromTo(el, { opacity: 0, scale: 0.9 }, { opacity: 1, scale: 1, duration: 3, ease: EASE.out });
         float.play();
       },
     });
@@ -192,14 +194,16 @@ const SpaceDrift = ({ zone }: { zone: RefObject<HTMLElement> }) => {
       onRefresh: () => { measure(); place(); },
     });
     return () => { sizes.disconnect(); arrive.kill(); view.kill(); float.kill(); gsap.killTweensOf(el); };
-  }, [zone]);
+  }, [zone, astronaut]);
 
   return (
     <>
       <canvas ref={canvas} className="starfield" aria-hidden="true" />
-      <div ref={astro} className="astronaut astronaut--drift" aria-hidden="true">
-        <img src="/astronaut.webp" alt="" width={300} height={461} loading="lazy" decoding="async" />
-      </div>
+      {astronaut && (
+        <div ref={astro} className="astronaut astronaut--drift" aria-hidden="true">
+          <img src="/astronaut.webp" alt="" width={300} height={461} loading="lazy" decoding="async" />
+        </div>
+      )}
     </>
   );
 };

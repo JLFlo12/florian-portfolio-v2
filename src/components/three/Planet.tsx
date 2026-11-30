@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef } from 'react';
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import { planetState } from './planetState';
+import { orbitFit, planetState } from './planetState';
 import { makeSatelliteKit, metalEnvironment } from './satellites';
+import { moonTextures } from './moonTexture';
 import { useTheme } from '@/contexts/ThemeContext';
+import { gpuTier } from '@/components/three/webgl';
 
 /* ═══════════════════════════════════════════════════════════════
    PLANÈTE 3D (React Three Fiber)
@@ -95,10 +97,12 @@ const latLon = (lat: number, lon: number, r = 1) => {
   return new THREE.Vector3(-Math.sin(phi) * Math.cos(theta), Math.cos(phi), Math.sin(phi) * Math.sin(theta)).multiplyScalar(r);
 };
 const REUNION = latLon(-21.11, 55.53, 1.012);
-// Rotations qui placent La Réunion face à la caméra (utilisées pendant la plongée)
-const REUNION_YAW = -Math.atan2(REUNION.x, REUNION.z);
-const REUNION_PITCH = Math.atan2(REUNION.y, Math.hypot(REUNION.x, REUNION.z));
-const DIVE_SCALE = 3.3; // taille finale : la planète remplit l'écran, continents et bord orange encore visibles
+/* Mise en orbite (fin du hero) : la planète se pose en globe entier, exactement comme le globe qui ouvre la station
+   des outils juste après (fondu enchaîné : la planète du hero devient celle de la station). Position et échelle selon la
+   forme de l'écran : orbitFit (planetState.ts), calculé d'après la caméra de la station. */
+const ORBIT = { z: 0, tilt: 0.3 };
+// progression de la mise en orbite lue par les éléments de la planète (même courbe que le système)
+const orbitOf = () => THREE.MathUtils.smoothstep(planetState.dive, 0.06, 0.86);
 
 /* ——— Noyau de la planète ——— */
 function Core({ palette }: { palette: Palette }) {
@@ -137,12 +141,16 @@ function Core({ palette }: { palette: Palette }) {
         gl_FragColor = vec4(col, 1.);
       }`,
   }), []);
+  // en orbite, le liseré orange s'atténue : l'horizon reste discret, comme celui de la station
+  const rimBase = useRef(palette.rim);
+  useFrame(() => { material.uniforms.uRim.value = rimBase.current * (1 - 0.45 * orbitOf()); });
   useEffect(() => {
     const u = material.uniforms;
     u.uAccent.value = palette.accent;
     u.uOcean.value = palette.ocean; u.uOcean2.value = palette.ocean2;
     u.uLand.value = palette.land; u.uLand2.value = palette.land2;
     u.uShade.value = palette.shade; u.uRim.value = palette.rim;
+    rimBase.current = palette.rim;
   }, [material, palette]);
   return (
     <mesh material={material}>
@@ -212,14 +220,14 @@ function DotLand({ palette }: { palette: Palette }) {
 function Atmosphere({ palette }: { palette: Palette }) {
   const material = useMemo(() => new THREE.ShaderMaterial({
     side: THREE.BackSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uColor: { value: ACCENT }, uSoft: { value: 0 } },
+    uniforms: { uColor: { value: ACCENT }, uSoft: { value: 0 }, uK: { value: 1 } },
     vertexShader: /* glsl */ `
       varying vec3 vNormal;
       void main(){ vNormal = normalize(normalMatrix * normal); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
     fragmentShader: /* glsl */ `
-      uniform vec3 uColor; uniform float uSoft; varying vec3 vNormal;
+      uniform vec3 uColor; uniform float uSoft, uK; varying vec3 vNormal;
       void main(){
-        float i = pow(max(.72 - dot(vNormal, vec3(0., 0., 1.)), 0.), 3.2);
+        float i = pow(max(.72 - dot(vNormal, vec3(0., 0., 1.)), 0.), 3.2) * uK;
         gl_FragColor = uSoft > .5 ? vec4(uColor, i * 1.1) : vec4(uColor * i * 2.4, i);
       }`,
   }), []);
@@ -229,6 +237,8 @@ function Atmosphere({ palette }: { palette: Palette }) {
     material.blending = palette.light ? THREE.NormalBlending : THREE.AdditiveBlending;
     material.needsUpdate = true;
   }, [material, palette]);
+  // en orbite, le halo s'éteint presque : il ne reste qu'une fine lueur au-dessus de l'horizon
+  useFrame(() => { material.uniforms.uK.value = 1 - 0.55 * orbitOf(); });
   return (
     <mesh material={material} scale={1.2}>
       <sphereGeometry args={[1, 64, 64]} />
@@ -327,16 +337,16 @@ function Ring({ palette }: { palette: Palette }) {
   const dust = useRef<THREE.Points>(null);
   const material = useMemo(() => new THREE.ShaderMaterial({
     side: THREE.DoubleSide, transparent: true, depthWrite: false,
-    uniforms: { uAccent: { value: ACCENT }, uCream: { value: CREAM } },
+    uniforms: { uAccent: { value: ACCENT }, uCream: { value: CREAM }, uFade: { value: 1 } },
     vertexShader: /* glsl */ `varying vec3 vPos; void main(){ vPos = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }`,
     fragmentShader: NOISE + /* glsl */ `
-      uniform vec3 uAccent; uniform vec3 uCream; varying vec3 vPos;
+      uniform vec3 uAccent; uniform vec3 uCream; uniform float uFade; varying vec3 vPos;
       void main(){
         float t = (length(vPos.xy) - 1.5) / .85;
         float bands = .5 + .5 * sin(t * 70.) * .5 + snoise(vec3(t * 18., 0., 0.)) * .3;
         float a = smoothstep(0., .08, t) * (1. - smoothstep(.82, 1., t)) * (.18 + bands * .32);
         a *= 1. - (smoothstep(.44, .47, t) * (1. - smoothstep(.53, .56, t))) * .85;
-        gl_FragColor = vec4(mix(uAccent, uCream, t), a);
+        gl_FragColor = vec4(mix(uAccent, uCream, t), a * uFade);
       }`,
   }), []);
   const dustGeometry = useMemo(() => {
@@ -355,9 +365,17 @@ function Ring({ palette }: { palette: Palette }) {
     material.uniforms.uAccent.value = palette.ringA;
     material.uniforms.uCream.value = palette.ringB;
   }, [material, palette]);
-  useFrame((_, dt) => { if (dust.current) dust.current.rotation.z += dt * 0.03; });
+  const ring = useRef<THREE.Group>(null);
+  useFrame((_, dt) => {
+    if (dust.current) dust.current.rotation.z += dt * 0.03;
+    // l'anneau s'efface quand la caméra monte en orbite
+    const fade = 1 - THREE.MathUtils.smoothstep(planetState.dive, 0.08, 0.4);
+    material.uniforms.uFade.value = fade;
+    if (dust.current) (dust.current.material as THREE.PointsMaterial).opacity = palette.pointsOpacity * fade;
+    if (ring.current) ring.current.visible = fade > 0.005;
+  });
   return (
-    <group rotation={[-Math.PI / 2 + 0.36, 0, 0.28]}>
+    <group ref={ring} rotation={[-Math.PI / 2 + 0.36, 0, 0.28]}>
       <mesh material={material}><ringGeometry args={[1.5, 2.35, 180, 1]} /></mesh>
       <points ref={dust} geometry={dustGeometry}>
         <pointsMaterial color={palette.points} size={1.4} sizeAttenuation={false} transparent opacity={palette.pointsOpacity} depthWrite={false} />
@@ -366,18 +384,24 @@ function Ring({ palette }: { palette: Palette }) {
   );
 }
 
-/* ——— Lune en orbite ——— */
+/* ——— Lune en orbite : mers, cratères et relief dessinés au chargement (moonTexture) ; comme la nôtre, elle montre
+   toujours la même face à sa planète ——— */
 function Moon() {
   const ref = useRef<THREE.Mesh>(null);
+  const { map, bumpMap } = useMemo(moonTextures, []);
+  useEffect(() => () => { map.dispose(); bumpMap.dispose(); }, [map, bumpMap]);
   useFrame((state) => {
     const t = state.clock.elapsedTime * 0.18;
-    ref.current?.position.set(Math.cos(t) * 3.1, Math.sin(t) * 0.55, Math.sin(t) * 3.1);
-    ref.current?.scale.setScalar(Math.max(0.001, 1 - THREE.MathUtils.smoothstep(planetState.dive, 0, 0.3)));
+    const m = ref.current;
+    if (!m) return;
+    m.position.set(Math.cos(t) * 3.1, Math.sin(t) * 0.55, Math.sin(t) * 3.1);
+    m.rotation.y = -t + Math.PI;   // rotation synchrone : la même face tournée vers la planète
+    m.scale.setScalar(Math.max(0.001, 1 - THREE.MathUtils.smoothstep(planetState.dive, 0, 0.3)));
   });
   return (
     <mesh ref={ref}>
-      <sphereGeometry args={[0.1, 32, 32]} />
-      <meshStandardMaterial color="#9c8f84" roughness={1} />
+      <sphereGeometry args={[0.1, 48, 32]} />
+      <meshStandardMaterial map={map} bumpMap={bumpMap} bumpScale={2.5} roughness={1} metalness={0} />
     </mesh>
   );
 }
@@ -399,7 +423,8 @@ function Stars({ palette }: { palette: Palette }) {
   useFrame((_, dt) => {
     if (!ref.current) return;
     ref.current.rotation.y += dt * 0.004;
-    ref.current.position.z = THREE.MathUtils.damp(ref.current.position.z, Math.pow(planetState.dive, 1.6) * 14, 6, dt);
+    // en orbite, elles s'effacent : au fondu enchaîné, le ciel est le fond du site, comme au début de la station
+    (ref.current.material as THREE.PointsMaterial).opacity = palette.pointsOpacity * (1 - orbitOf());
   });
   return (
     <points ref={ref} geometry={geometry}>
@@ -454,7 +479,7 @@ function OrbitSatellites({ system }: { system: React.RefObject<THREE.Group> }) {
     s.dive = damp(s.dive, planetState.dive, 7, dt);
     if (planetState.ready) s.appear = Math.min(1, s.appear + dt / 2.4);
     const d = s.dive;
-    const vanish = 1 - smoothstep(d, 0.48, 0.66);
+    const vanish = 1 - smoothstep(d, 0.07, 0.17);   // partis avant que le manifeste apparaisse (0,14) : ils passaient sur ses mots
     const run = Math.pow(clamp(d / 0.6, 0, 1), 1.15);
 
     // Les orbites suivent la planète (position, taille ; pendant la plongée, elles grandissent moins
@@ -523,26 +548,26 @@ function System({ system, label, reduced, palette }: { system: React.RefObject<T
     const aspect = size.width / size.height;
     const fit = clamp(aspect / 1.15, 0.62, 1);
 
-    // Plongée : 0 = hero normal, 1 = surface de La Réunion juste devant la caméra
-    dive.current = damp(dive.current, planetState.dive, 7, dt);
-    const d = dive.current;
-    const center = smoothstep(d, 0, 0.32);             // la planète vient au centre, La Réunion face à nous
-    const zoom = Math.pow(smoothstep(d, 0.1, 0.92), 1.8); // puis on fonce dessus (accélération)
+    // Mise en orbite : 0 = hero, 1 = la caméra est en orbite, la planète est un horizon en bas de l'écran
+    dive.current = damp(dive.current, planetState.dive, 6, dt);
+    const o = smoothstep(dive.current, 0.06, 0.86);   // orbite atteinte avant le fondu vers la station (0,88 → 1)
+    if (!reduced) freeSpin.current += dt * (0.07 - 0.045 * o);
+    spin.current.rotation.y = freeSpin.current;
+    planetState.spin = freeSpin.current;
+    planetState.spinAt = performance.now();
 
-    // Rotation libre, qui converge vers La Réunion pendant la plongée
-    if (!reduced) freeSpin.current += dt * 0.07 * (1 - center);
-    const target = REUNION_YAW + Math.round((freeSpin.current - REUNION_YAW) / (Math.PI * 2)) * Math.PI * 2;
-    spin.current.rotation.y = lerp(freeSpin.current, target, center);
-
-    const free = 1 - center;
-    system.current.rotation.x = damp(system.current.rotation.x, lerp(0.18 + planetState.py * 0.22, REUNION_PITCH, center), 3 + center * 5, dt);
-    system.current.rotation.y = damp(system.current.rotation.y, (planetState.px * 0.35 - (1 - i) * 1.2) * free, 3 + center * 5, dt);
+    const free = 1 - o;
+    system.current.rotation.x = damp(system.current.rotation.x, lerp(0.18 + planetState.py * 0.22, ORBIT.tilt, o), 4, dt);
+    system.current.rotation.y = damp(system.current.rotation.y, (planetState.px * 0.35 - (1 - i) * 1.2) * free, 3, dt);
     system.current.rotation.z = -0.32 * free;
-    system.current.position.x = (aspect > 1 ? 1.25 * fit : 0) * free;
+    const heroX = aspect > 1 ? 1.25 * fit : 0;
     // écran en hauteur (téléphone) : planète remontée, pour que son anneau ne passe pas derrière le nom
-    system.current.position.y = (aspect < 0.9 ? 0.55 + (0.9 - aspect) * 1.35 : 0) * free;
+    const heroY = aspect < 0.9 ? 0.55 + (0.9 - aspect) * 1.35 : 0;
+    // un grand horizon sous le manifeste, qui descend : à la fin, un liseré en bas de l'écran
+    const end = orbitFit(aspect);
+    system.current.position.set(lerp(heroX, 0, o), lerp(heroY, end.y, o), lerp(0, ORBIT.z, o));
     const base = (0.55 + i * 0.45) * fit;
-    system.current.scale.setScalar(Math.max(0.001, lerp(base, DIVE_SCALE, zoom)));
+    system.current.scale.setScalar(Math.max(0.001, lerp(base, end.scale, o)));
   });
 
   return (
@@ -568,8 +593,8 @@ const Planet = ({ label, visible, orbit }: { label: React.RefObject<HTMLDivEleme
   const coarse = typeof window !== 'undefined' && window.matchMedia('(pointer: coarse)').matches;
   return (
     <Canvas
-      dpr={[1, coarse ? 1.3 : 1.6]}
-      gl={{ antialias: !coarse, alpha: true, powerPreference: 'high-performance' }}
+      dpr={[1, gpuTier() === 'low' ? 1 : coarse ? 1.3 : 1.6]}
+      gl={{ antialias: !coarse && gpuTier() === 'high', alpha: true, powerPreference: 'high-performance' }}
       camera={{ fov: 35, near: 0.1, far: 100, position: [0, 0, 7] }}
       frameloop={reduced ? 'demand' : visible ? 'always' : 'never'}
     >

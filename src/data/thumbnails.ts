@@ -21,12 +21,16 @@ const LOCAL: Record<string, string> = {
 };
 
 const LARGE = '-1600.webp';
+/** Couvertures de la même série (même lumière, même fond : public/thumbs/showcase) : préférées aux anciennes, qui
+ *  mélangeaient captures et illustrations à icônes */
+const SERIES = new Set(['wifi', 'integratif', 'hygiene', 'supervision', 'suivi', 'cns', 'led']);
 
 /** Grande version locale si elle existe (couverture de la page projet), sinon l'URL d'origine */
 export const optimizeThumb = (url: string | null | undefined): string | null => {
   if (!url) return null;
   const key = LOCAL[url.split('/').pop() ?? ''];
-  return key ? `/thumbs/${key}${LARGE}` : url;
+  if (!key) return url;
+  return SERIES.has(key) ? `/thumbs/showcase/${key}${LARGE}` : `/thumbs/${key}${LARGE}`;
 };
 
 /** Petite version (cartes, bandeau de l'accueil) */

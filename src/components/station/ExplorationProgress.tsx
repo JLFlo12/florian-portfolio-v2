@@ -42,21 +42,7 @@ const ExplorationProgress = forwardRef<HTMLSpanElement, Props>(({ stops, current
           {ambient ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
         </button>
       </div>
-      {/* Repères cliquables : un par étape, à sa place dans la visite */}
-      <div className="station-track" role="group" aria-label={t('home.station.progress')}>
-        <span ref={bar} className="station-track__fill" />
-        {stops.map((s, i) => (
-          <button
-            key={s.id}
-            type="button"
-            className={`station-track__tick ${i === current ? 'is-on' : ''}`}
-            style={{ left: `${(s.arrive * 100).toFixed(2)}%` }}
-            onClick={() => onGo(i)}
-            aria-label={stopLabel(i)}
-            title={stopLabel(i)}
-          />
-        ))}
-      </div>
+      {/* (plus de barre d'avancement : les flèches et l'étape en cours suffisent) */}
     </div>
   );
 });

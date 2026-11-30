@@ -20,14 +20,15 @@ export type Materials = Awaited<ReturnType<typeof createMaterials>>;
 /** Textures dessinées une par une (await step() entre deux : la page reste fluide pendant la génération). */
 export async function createMaterials(q: Quality, uniforms: StationUniforms, step: () => Promise<void>) {
   const size = q === 'high' ? 1024 : 512;
-  const gen = async <T>(make: () => T) => { const out = make(); await step(); return out; };
-  const hullMaps = await gen(() => panelMaps(11, size, { base: [58, 54, 50], spread: 0.09, light: 0.07, hazard: 0.025 }));
-  const midMaps = await gen(() => panelMaps(23, size, { base: [84, 79, 73], spread: 0.08, light: 0.05, hazard: 0.02 }));
-  const paintMaps = await gen(() => panelMaps(37, size / 2, { base: [190, 84, 26], spread: 0.08, light: 0, hazard: 0 }));
-  const foil = await gen(() => foilMaps(5, size / 2));
+  const gen = async <T>(make: () => T | Promise<T>) => { const out = await make(); await step(); return out; };
+  // les longues boucles par pixel font des pauses (step) : la génération ne fige plus la page
+  const hullMaps = await gen(() => panelMaps(11, size, { base: [58, 54, 50], spread: 0.09, light: 0.07, hazard: 0.025 }, step));
+  const midMaps = await gen(() => panelMaps(23, size, { base: [84, 79, 73], spread: 0.08, light: 0.05, hazard: 0.02 }, step));
+  const paintMaps = await gen(() => panelMaps(37, size / 2, { base: [190, 84, 26], spread: 0.08, light: 0, hazard: 0 }, step));
+  const foil = await gen(() => foilMaps(5, size / 2, step));
   const rack = rackMaps(7);
   const pcb = await gen(() => pcbMaps(9));
-  const solar = solarMaps(13);
+  const solar = await gen(() => solarMaps(13, step));
   const windows = windowTexture(17, 16, 1, 0.74);
   const screens = await gen(() => screenAtlas(19));
   const textures = [hullMaps, midMaps, paintMaps, foil].flatMap((m) => [m.map, m.normalMap, m.ormMap])

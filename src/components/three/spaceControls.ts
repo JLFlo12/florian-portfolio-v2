@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { metalEnvironment, type SatelliteSpot } from './satellites';
+import { maxDpr } from '@/components/three/webgl';
 
 /* ───────────────────────────────────────────────────────────────
    Boutons de l'en-tête en 3D (une seule scène WebGL pour les quatre), même thème que les
@@ -16,6 +17,8 @@ import { metalEnvironment, type SatelliteSpot } from './satellites';
 export type ControlsState = { dark: boolean; music: 0 | 1 | 2; games: boolean }; // music : 0 coupée, 1 voulue (en attente d'un clic), 2 en lecture
 export type ControlsScene = {
   setHover: (i: number) => void; setState: (s: ControlsState) => void; spin: (i: number) => void;
+  /** Place (x, px) et taille (0 : rangé, caché) de chaque objet ; ils y glissent en douceur (immediate : d'un coup) */
+  setLayout: (xs: number[], scales: number[], immediate?: boolean) => void;
   setPaused: (paused: boolean) => void; dispose: () => void;
 };
 
@@ -24,7 +27,7 @@ const BASE = 1.3; // taille générale
 const TAU = Math.PI * 2;
 
 export const createSpaceControls = (canvas: HTMLCanvasElement, spots: SatelliteSpot[], width: number, height: number, initial: ControlsState): ControlsScene => {
-  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  const dpr = maxDpr(2, 1.25);
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: 'low-power' });
   renderer.setPixelRatio(dpr);
   renderer.setSize(width, height, false);
@@ -268,6 +271,10 @@ export const createSpaceControls = (canvas: HTMLCanvasElement, spots: SatelliteS
   let state = initial;
   setBlending(state.dark);
   let hover = -1;
+  const px = spots.map((sp) => sp.x);
+  const pxT = [...px];
+  const sc = spots.map(() => 1);
+  const scT = spots.map(() => 1);
   let paused = false;
   let raf = 0;
   let last = performance.now();
@@ -277,13 +284,19 @@ export const createSpaceControls = (canvas: HTMLCanvasElement, spots: SatelliteS
     const dt = Math.min((now - last) / 1000, 0.05);
     last = now;
     t += dt;
+    const k = Math.min(1, dt * 9);
     items.forEach((it, i) => {
       const spot = spots[i];
       it.h += ((hover === i ? 1 : 0) - it.h) * Math.min(1, dt * 8);
       it.update(dt, t, it.h, state);
       it.tilt.rotation.z = spot.rz + Math.sin(t * 0.6 + i * 1.7) * 0.06;
       it.holder.position.y = -spot.y + Math.sin(t * 1.3 + i * 0.9) * 1.4;
-      it.holder.scale.setScalar(BASE * spot.s * (1 + it.h * 0.15));
+      // rangés dans le coin ou dépliés : chaque objet glisse vers sa place et grandit ou rapetisse
+      px[i] += (pxT[i] - px[i]) * k;
+      sc[i] += (scT[i] - sc[i]) * k;
+      it.holder.position.x = px[i];
+      it.holder.visible = sc[i] > 0.01;
+      it.holder.scale.setScalar(Math.max(0.0001, BASE * spot.s * sc[i] * (1 + it.h * 0.15)));
     });
     renderer.render(scene, camera);
   };
@@ -291,6 +304,10 @@ export const createSpaceControls = (canvas: HTMLCanvasElement, spots: SatelliteS
 
   return {
     setHover: (i) => { hover = i; },
+    setLayout: (xs, scales, immediate = false) => {
+      xs.forEach((x, i) => { pxT[i] = x; if (immediate) px[i] = x; });
+      scales.forEach((v, i) => { scT[i] = v; if (immediate) sc[i] = v; });
+    },
     setState: (s) => { if (s.dark !== state.dark) setBlending(s.dark); state = s; },
     spin: (i) => { const body = items[i]?.body; if (body) body.userData.turn = ((body.userData.turn as number | undefined) ?? 0) + 1; },
     setPaused: (p) => {

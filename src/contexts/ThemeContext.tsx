@@ -10,28 +10,17 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
+/* Le site n'a plus qu'un thème, sombre (2026-11-27 : le mode clair passait les scènes 3D en négatif, il est retiré).
+   Le contexte reste pour les composants qui le lisent ; un ancien choix « light » enregistré est oublié. */
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [theme, setTheme] = useState<Theme>('dark');
+  const [theme] = useState<Theme>('dark');
 
   useEffect(() => {
-    const savedTheme = localStorage.getItem('theme') as Theme;
-    if (savedTheme) {
-      setTheme(savedTheme);
-    }
+    try { localStorage.removeItem('theme'); } catch { /* stockage indisponible */ }
+    document.documentElement.classList.add('dark');
   }, []);
 
-  useEffect(() => {
-    localStorage.setItem('theme', theme);
-    if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
-    } else {
-      document.documentElement.classList.remove('dark');
-    }
-  }, [theme]);
-
-  const toggleTheme = () => {
-    setTheme(prev => prev === 'dark' ? 'light' : 'dark');
-  };
+  const toggleTheme = () => { /* plus de thème clair */ };
 
   return (
     <ThemeContext.Provider value={{ theme, toggleTheme }}>

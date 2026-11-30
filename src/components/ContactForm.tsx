@@ -1,5 +1,4 @@
 import React, { useState } from 'react';
-import { Check, Loader2, Send } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { CONTACT } from '@/data/profile';
@@ -55,13 +54,10 @@ const ContactForm = () => {
 
   if (status === 'sent') {
     return (
-      <div className="flex flex-col items-start gap-4 rounded-2xl border border-[hsl(var(--online)/.35)] bg-[hsl(var(--online)/.07)] p-6" role="status">
-        <span className="inline-flex h-11 w-11 items-center justify-center rounded-full bg-[hsl(var(--online)/.16)] text-[hsl(var(--online))]">
-          <Check className="h-5 w-5" />
-        </span>
+      <div className="flex flex-col items-start gap-4 border-t border-primary/60 pt-6" role="status">
         <p className="font-display text-2xl font-extrabold uppercase leading-none [font-stretch:115%]">{t('contact.form.sentTitle')}</p>
         <p className="text-muted-foreground">{t('contact.form.sentText')}</p>
-        <button type="button" onClick={() => setStatus('idle')} className="btn-ghost liquid !py-2.5 text-sm">
+        <button type="button" onClick={() => setStatus('idle')} className="hero-links__a">
           {t('contact.form.again')}
         </button>
       </div>
@@ -90,9 +86,8 @@ const ContactForm = () => {
       <input type="text" name="_honey" tabIndex={-1} autoComplete="off" className="hidden" aria-hidden="true" />
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-3">
-        <button type="submit" className="btn-neon" disabled={status === 'sending'}>
-          {status === 'sending' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-          {status === 'sending' ? t('contact.form.sending') : t('contact.form.send')}
+        <button type="submit" className="send-btn" disabled={status === 'sending'}>
+          {status === 'sending' ? t('contact.form.sending') : t('contact.form.send')} <span aria-hidden="true">→</span>
         </button>
         <p className="max-w-xs text-xs leading-relaxed text-muted-foreground">{t('contact.form.privacy')}</p>
       </div>

@@ -22,7 +22,7 @@ const Legal = () => {
 
       {blocks.map((block, i) => (
         <section key={block.title} className="case-row container-x legal-block">
-          <h2 className="case-row__label label-mono"><span className="text-primary">{String(i + 1).padStart(2, '0')}</span> · {block.title}</h2>
+          <h2 className="case-row__label label-mono"><span className="text-foreground/40">{String(i + 1).padStart(2, '0')}</span> · {block.title}</h2>
           <div className="legal-text" data-reveal>
             {block.body.some((line) => line.startsWith('- ')) ? (
               <>

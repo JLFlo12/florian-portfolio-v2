@@ -1,13 +1,18 @@
-/* EVENT HORIZON : interface. Palette du cahier des charges, l'orange reste réservé au vaisseau et à l'interface. */
+/* EVENT HORIZON : interface, au style du portfolio (MOTION.md) : la nuit et le crème du site, l'orange pour ce qui
+   est actif ; Departure Mono pour toute l'interface (étiquettes, boutons, valeurs), Hubot Sans pour les titres, Mona
+   Sans pour le texte ; des liens texte soulignés au survol (pas de boutons pleins ni de cadres arrondis), des filets
+   fins ; les textes entrent en sortant d'un flou. Toujours en sombre, quel que soit le thème du site (le jeu est la
+   nuit). Le bleu reste celui de la lumière du saut. */
 .eh {
-  --eh-black: #05070d;
-  --eh-anthracite: #11151d;
-  --eh-orange: #e58a32;
-  --eh-orange-bright: #ffb45b;
+  --eh-black: hsl(30 18% 3.5%);
+  --eh-anthracite: hsl(30 12% 7%);
+  --eh-orange: hsl(22 100% 56%);
+  --eh-orange-bright: hsl(26 100% 66%);
   --eh-blue: #477cba;
-  --eh-white: #dce5ef;
-  --eh-dim: rgba(220, 229, 239, 0.58);
-  --eh-line: rgba(220, 229, 239, 0.16);
+  --eh-white: hsl(36 36% 94%);
+  --eh-dim: hsl(33 12% 66%);
+  --eh-line: hsl(36 36% 94% / 0.16);
+  --eh-veil: hsl(30 18% 3.5% / 0.84);
   position: fixed;
   top: 0;
   left: 0;
@@ -33,10 +38,10 @@
   touch-action: none;
 }
 .eh button { font: inherit; color: inherit; }
-.eh-mono { font-family: "Geist Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
+.eh-mono { font-family: "Departure Mono", ui-monospace, Consolas, monospace; font-variant-numeric: tabular-nums; }
 .eh-label {
-  font-size: 11px;
-  letter-spacing: 0.14em;
+  font: 400 11px/1.3 "Departure Mono", ui-monospace, monospace;
+  letter-spacing: 0.04em;
   text-transform: uppercase;
   color: var(--eh-dim);
 }
@@ -66,41 +71,42 @@
   mask: conic-gradient(#000 0 40deg, transparent 40deg 90deg, #000 90deg 130deg, transparent 130deg 180deg, #000 180deg 220deg, transparent 220deg 270deg, #000 270deg 310deg, transparent 310deg);
 }
 
-/* ── HUD ── */
+/* ── HUD : du texte posé dans les coins, lisible grâce à son ombre (pas de cadres) ── */
 .eh-hud { position: absolute; inset: 0; pointer-events: none; }
-.eh-corner { position: absolute; padding: clamp(16px, 2.4vw, 32px); text-shadow: 0 0 3px rgba(5, 7, 13, 0.95), 0 1px 10px rgba(5, 7, 13, 0.9); }
+.eh-corner { position: absolute; padding: clamp(16px, 2.4vw, 32px); text-shadow: 0 0 3px hsl(30 18% 3% / 0.95), 0 1px 10px hsl(30 18% 3% / 0.9); }
 .eh-tl { top: 0; left: 0; }
 .eh-tr { top: 0; right: 0; text-align: right; }
 .eh-bl { bottom: 0; left: 0; }
 .eh-br { bottom: 0; right: 0; text-align: right; }
 
-.eh-sector { font-size: 17px; font-weight: 600; margin-top: 2px; }
-.eh-coords { margin-top: 4px; font-size: 12px; color: var(--eh-dim); }
+.eh-sector { margin-top: 4px; font: 800 19px/1.1 "Hubot Sans", "Mona Sans", system-ui, sans-serif; letter-spacing: -0.01em; }
+.eh-coords { margin-top: 5px; font-size: 12px; color: var(--eh-dim); }
 
-.eh-target-name { font-size: 20px; font-weight: 600; margin-top: 2px; }
+.eh-target-name { margin-top: 4px; font: 800 22px/1.1 "Hubot Sans", "Mona Sans", system-ui, sans-serif; letter-spacing: -0.015em; }
 .eh-target-type { color: var(--eh-dim); }
 .eh-target-distance { margin-top: 6px; font-size: 15px; }
-.eh-scan { margin-top: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
-.eh-scan-state { font-size: 12px; }
+.eh-scan { margin-top: 10px; display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+.eh-scan-state { font: 400 11px/1.2 "Departure Mono", ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.04em; }
 .eh-scan-state[data-state="Analyse"] { color: var(--eh-orange-bright); }
 .eh-scan-state[data-state="Hors de portée"] { color: var(--eh-dim); }
 
-.eh-bar { width: 168px; height: 3px; background: var(--eh-line); border-radius: 2px; overflow: hidden; }
+/* jauges : un filet, rempli d'orange */
+.eh-bar { width: 168px; height: 2px; background: var(--eh-line); overflow: hidden; }
 .eh-bar > span { display: block; height: 100%; background: var(--eh-orange); transform-origin: left; transition: transform 0.15s linear; }
 .eh-bar--white > span { background: var(--eh-white); }
 
 .eh-speed { display: flex; align-items: baseline; gap: 8px; }
-.eh-speed-value { font-size: clamp(36px, 4.4vw, 56px); font-weight: 500; line-height: 1; letter-spacing: -0.02em; }
-.eh-speed-unit { color: var(--eh-dim); }
-.eh-flight { margin-top: 8px; display: flex; gap: 18px; font-size: 13px; }
-.eh-flight b { font-weight: 600; }
+.eh-speed-value { font-size: clamp(36px, 4.4vw, 56px); font-weight: 400; line-height: 1; letter-spacing: -0.02em; }
+.eh-speed-unit { font: 400 11px/1 "Departure Mono", ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.04em; color: var(--eh-dim); }
+.eh-flight { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 18px; font: 400 11px/1.3 "Departure Mono", ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.04em; color: var(--eh-dim); }
+.eh-flight b { font-weight: 400; color: var(--eh-white); }
 .eh-flight .is-on { color: var(--eh-orange-bright); }
 .eh-energy { margin-top: 12px; display: flex; align-items: center; gap: 10px; }
 .eh-dilation { margin-top: 10px; font-size: 13px; color: var(--eh-orange-bright); }
 
 .eh-help { font-size: 12px; color: var(--eh-dim); display: grid; grid-template-columns: auto auto; gap: 3px 12px; justify-content: end; text-align: left; }
-.eh-help kbd { font-family: "Geist Mono", ui-monospace, monospace; font-size: 11px; color: var(--eh-white); text-align: right; }
-.eh-help-toggle { font-size: 12px; color: var(--eh-dim); margin-top: 8px; }
+.eh-help kbd { font-family: "Departure Mono", ui-monospace, monospace; font-size: 11px; color: var(--eh-white); text-align: right; }
+.eh-help-toggle { margin-top: 10px; font: 400 11px/1.3 "Departure Mono", ui-monospace, monospace; text-transform: uppercase; letter-spacing: 0.04em; color: var(--eh-dim); }
 .eh-fps { font-size: 11px; color: var(--eh-dim); margin-top: 6px; }
 
 .eh-message {
@@ -109,16 +115,15 @@
   left: 50%;
   transform: translateX(-50%);
   max-width: min(520px, 46vw);
-  padding: 9px 16px;
+  padding: 10px 18px;
   text-align: center;
-  background: rgba(17, 21, 29, 0.78);
-  border: 1px solid var(--eh-line);
-  border-radius: 4px;
+  background: var(--eh-veil);
+  border-top: 1px solid var(--eh-line);
   backdrop-filter: blur(6px);
-  animation: eh-in 0.3s ease-out;
+  animation: eh-rise var(--dur-2, 0.45s) var(--ease-out, ease-out) both;
 }
 
-/* ── Fiche scientifique et journal ── */
+/* ── Fiche scientifique et journal : un voile sombre, un filet en haut, pas de cadre ── */
 .eh-panel {
   position: absolute;
   right: clamp(16px, 2.4vw, 32px);
@@ -127,39 +132,38 @@
   width: min(380px, calc(100vw - 32px));
   max-height: 86vh;
   overflow-y: auto;
-  padding: 20px 24px;
-  background: rgba(17, 21, 29, 0.86);
-  border: 1px solid var(--eh-line);
-  border-left: 2px solid var(--eh-orange);
-  border-radius: 4px;
+  padding: 22px 24px 20px;
+  background: var(--eh-veil);
+  border-top: 1px solid var(--eh-line);
   backdrop-filter: blur(10px);
   pointer-events: auto;
   user-select: text;
   -webkit-user-select: text;
-  animation: eh-in 0.35s ease-out;
+  animation: eh-in var(--dur-2, 0.45s) var(--ease-out, ease-out);
 }
-.eh-panel h3 { font-size: 24px; font-weight: 600; line-height: 1.15; margin: 4px 0 2px; }
-.eh-panel dl { margin: 16px 0 0; display: grid; gap: 11px; }
-.eh-panel dt { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--eh-dim); }
-.eh-panel dd { margin: 1px 0 0; }
-.eh-panel-close { margin-top: 18px; font-size: 12px; color: var(--eh-dim); }
-.eh-journal-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 4px; }
+.eh-panel h3 { margin: 8px 0 4px; font: 800 26px/1.05 "Hubot Sans", "Mona Sans", system-ui, sans-serif; letter-spacing: -0.02em; }
+.eh-panel dl { margin: 18px 0 0; display: grid; gap: 12px; }
+.eh-panel dt { font: 400 11px/1.3 "Departure Mono", ui-monospace, monospace; letter-spacing: 0.04em; text-transform: uppercase; color: var(--eh-dim); }
+.eh-panel dd { margin: 2px 0 0; }
+.eh-panel-close { margin-top: 20px; color: var(--eh-dim); }
+.eh-journal-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; }
+.eh-journal-list li + li { border-top: 1px solid var(--eh-line); }
 .eh-journal-list button {
   width: 100%;
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  padding: 9px 10px;
+  padding: 10px 0;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 3px;
+  border: 0;
   text-align: left;
   cursor: pointer;
+  transition: color var(--dur-1, 0.2s) linear;
 }
-.eh-journal-list button:hover, .eh-journal-list button:focus-visible { border-color: var(--eh-line); background: rgba(220, 229, 239, 0.05); outline: none; }
+.eh-journal-list button:hover, .eh-journal-list button:focus-visible { color: var(--eh-orange-bright); outline: none; }
 .eh-journal-list span:last-child { color: var(--eh-dim); font-size: 12px; text-align: right; }
 
-/* ── Menus ── */
+/* ── Menus : le titre géant, une phrase, des liens texte et les réglages en options texte ── */
 .eh-menu {
   position: absolute;
   inset: 0;
@@ -167,52 +171,101 @@
   flex-direction: column;
   justify-content: flex-end;
   padding: clamp(24px, 5vw, 72px);
-  background: linear-gradient(to top, rgba(5, 7, 13, 0.82) 0%, rgba(5, 7, 13, 0.25) 45%, transparent 70%);
-  animation: eh-in 0.6s ease-out;
+  background: linear-gradient(to top, hsl(30 18% 3.5% / 0.86) 0%, hsl(30 18% 3.5% / 0.3) 45%, transparent 70%);
+  animation: eh-in var(--dur-3, 0.8s) var(--ease-out, ease-out);
 }
-.eh-menu--pause { justify-content: center; align-items: center; background: rgba(5, 7, 13, 0.66); backdrop-filter: blur(5px); }
+.eh-menu--pause { justify-content: center; align-items: center; background: hsl(30 18% 3.5% / 0.7); backdrop-filter: blur(5px); }
 .eh-menu--pause .eh-menu-body { align-items: center; text-align: center; }
-.eh-menu-body { display: flex; flex-direction: column; align-items: flex-start; gap: 0; max-width: 620px; }
+.eh-menu-body { display: flex; flex-direction: column; align-items: flex-start; gap: 0; max-width: 640px; }
+/* chaque bloc du menu monte en sortant d'un flou, l'un après l'autre (70 ms d'écart) */
+.eh-menu-body > * { animation: eh-rise var(--dur-4, 1.2s) var(--ease-out, ease-out) both; }
+.eh-menu-body > :nth-child(2) { animation-delay: 70ms; }
+.eh-menu-body > :nth-child(3) { animation-delay: 140ms; }
+.eh-menu-body > :nth-child(4) { animation-delay: 210ms; }
+.eh-menu-body > :nth-child(5) { animation-delay: 280ms; }
+.eh-menu-body > :nth-child(6) { animation-delay: 350ms; }
+.eh-menu-body > :nth-child(n + 7) { animation-delay: 420ms; }
 .eh-title {
   font-family: "Hubot Sans", "Mona Sans", system-ui, sans-serif;
-  font-size: clamp(40px, 7.5vw, 104px);
+  font-size: clamp(44px, 8vw, 112px);
   font-weight: 800;
   font-stretch: 125%;
-  line-height: 0.92;
-  letter-spacing: -0.03em;
+  line-height: 0.9;
+  letter-spacing: -0.02em;
   text-transform: uppercase;
-  margin: 0;
+  margin: 14px 0 0;
 }
 .eh-menu--pause .eh-title { font-size: clamp(30px, 4vw, 52px); }
-.eh-tagline { margin: 16px 0 0; max-width: 46ch; color: var(--eh-dim); font-size: 16px; }
-.eh-actions { margin-top: 28px; display: flex; flex-wrap: wrap; gap: 10px; }
+.eh-tagline { margin: 20px 0 0; max-width: 46ch; color: hsl(36 36% 94% / 0.78); font-size: 16px; line-height: 1.5; }
+
+/* liens texte : mono, en capitales ; au survol, orange et un trait qui se dessine de gauche à droite */
+.eh-actions { margin-top: 30px; display: flex; flex-wrap: wrap; align-items: baseline; gap: 14px 34px; }
 .eh-btn {
-  padding: 12px 22px;
-  background: transparent;
-  border: 1px solid var(--eh-line);
-  border-radius: 3px;
+  position: relative;
+  padding: 6px 0;
+  background: linear-gradient(currentColor, currentColor) 100% 100% / 0 1px no-repeat;
+  border: 0;
+  border-radius: 0;
   cursor: pointer;
-  transition: border-color 0.2s, background-color 0.2s, color 0.2s;
+  font: 400 12.5px/1.2 "Departure Mono", ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: hsl(36 36% 94% / 0.86);
+  transition: color 0.3s, background-size 0.5s var(--ease-out, ease-out);
 }
-.eh-btn:hover, .eh-btn:focus-visible { border-color: var(--eh-white); outline: none; }
-.eh-btn--primary { background: var(--eh-orange); border-color: var(--eh-orange); color: #140b03; font-weight: 600; }
-.eh-btn--primary:hover, .eh-btn--primary:focus-visible { background: var(--eh-orange-bright); border-color: var(--eh-orange-bright); }
-.eh-quality { margin-top: 24px; display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
-.eh-segments { display: inline-flex; border: 1px solid var(--eh-line); border-radius: 3px; overflow: hidden; }
-.eh-segments button { padding: 7px 13px; background: transparent; border: 0; border-right: 1px solid var(--eh-line); cursor: pointer; font-size: 13px; color: var(--eh-dim); }
-.eh-segments button:last-child { border-right: 0; }
+.eh-btn:hover, .eh-btn:focus-visible { color: var(--eh-orange-bright); background-position: 0 100%; background-size: 100% 1px; outline: none; }
+.eh-btn:focus-visible { outline: 1px dashed var(--eh-orange); outline-offset: 5px; }
+.eh-btn--primary { color: var(--eh-orange); }
+.eh-btn--primary::after { content: " →"; display: inline-block; white-space: pre; transition: translate 0.45s var(--ease-out, ease-out); }
+.eh-btn--primary:hover::after, .eh-btn--primary:focus-visible::after { translate: 0.3em 0; }
+.eh-btn:disabled { opacity: 0.4; cursor: default; }
+.eh-btn:disabled:hover { color: hsl(36 36% 94% / 0.86); background-size: 0 1px; }
+
+/* réglages : l'étiquette, puis les options en texte ; la choisie en orange, soulignée */
+.eh-quality { margin-top: 26px; display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 22px; }
+.eh-quality .eh-label { min-width: 19ch; }   /* « Qualité graphique » et « Son » : leurs options alignées */
+.eh-quality + .eh-quality { margin-top: 12px; }
+.eh-segments { display: inline-flex; flex-wrap: wrap; gap: 6px 18px; }
+.eh-segments button {
+  position: relative;
+  padding: 4px 0;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font: 400 12px/1.2 "Departure Mono", ui-monospace, monospace;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--eh-dim);
+  transition: color var(--dur-1, 0.2s) linear;
+}
+.eh-segments button::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: 100% 50%;
+  transition: transform var(--dur-2, 0.45s) var(--ease-out, ease-out);
+}
 .eh-segments button:hover { color: var(--eh-white); }
-.eh-segments button[aria-pressed="true"] { background: rgba(220, 229, 239, 0.12); color: var(--eh-white); }
-.eh-note { margin-top: 18px; font-size: 12px; color: var(--eh-dim); }
+.eh-segments button[aria-pressed="true"] { color: var(--eh-orange); }
+.eh-segments button[aria-pressed="true"]::after { transform: scaleX(1); transform-origin: 0 50%; }
+.eh-segments button:focus-visible { outline: 1px dashed var(--eh-orange); outline-offset: 4px; }
+.eh-note { margin-top: 22px; max-width: 62ch; font-size: 12.5px; line-height: 1.55; color: var(--eh-dim); }
 .eh-error { position: absolute; inset: 0; display: grid; place-content: center; gap: 16px; padding: 24px; text-align: center; justify-items: center; }
 
 @keyframes eh-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes eh-rise { from { opacity: 0; translate: 0 0.4em; filter: blur(10px); } }
 @media (prefers-reduced-motion: reduce) {
-  .eh-menu, .eh-panel, .eh-message { animation: none; }
+  .eh-menu, .eh-menu-body > *, .eh-panel, .eh-message, .eh-note-card { animation: none; }
 }
 @media (max-width: 720px) {
   .eh-br { display: none; }
   .eh-message { max-width: calc(100vw - 32px); top: auto; bottom: 150px; }
+  .eh-quality .eh-label { min-width: 0; }
 }
 
 /* ── Repères hors champ et contact inconnu ── */
@@ -239,37 +292,36 @@
   transition: opacity 0.6s linear;
 }
 .eh-objective { margin-top: 16px; max-width: 30ch; font-size: 13px; color: var(--eh-dim); }
-.eh-objective .eh-label { color: var(--eh-orange-bright); margin-bottom: 2px; }
-.eh-flight { flex-wrap: wrap; row-gap: 4px; }
-.eh-warning { margin-top: 10px; font-size: 13px; color: var(--eh-orange-bright); }
-.eh-log { margin: 16px 0 0; padding: 12px 14px; border-left: 1px solid var(--eh-orange); background: rgba(229, 138, 50, 0.07); }
+.eh-objective .eh-label { color: var(--eh-orange-bright); margin-bottom: 3px; }
+.eh-warning { margin-top: 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; color: var(--eh-orange-bright); }
+.eh-log { margin: 18px 0 0; padding: 2px 0 2px 16px; border-left: 1px solid var(--eh-orange); }
 .eh-log p { margin: 6px 0 0; font-family: "Instrument Serif", Georgia, serif; font-size: 19px; line-height: 1.35; font-style: italic; }
 
-/* ── Listes des panneaux ── */
-.eh-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 4px; }
+/* ── Listes des panneaux : des lignes séparées par des filets ── */
+.eh-list { list-style: none; margin: 14px 0 0; padding: 0; display: grid; }
+.eh-list li + li { border-top: 1px solid var(--eh-line); }
 .eh-list button {
   width: 100%;
   display: flex;
   justify-content: space-between;
   align-items: baseline;
   gap: 12px;
-  padding: 9px 10px;
+  padding: 10px 0;
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: 3px;
+  border: 0;
   text-align: left;
   cursor: pointer;
+  transition: color var(--dur-1, 0.2s) linear;
 }
-.eh-list button:hover, .eh-list button:focus-visible { border-color: var(--eh-line); background: rgba(220, 229, 239, 0.05); outline: none; }
-.eh-list button[aria-current="true"] { border-color: var(--eh-orange); }
+.eh-list button:hover, .eh-list button:focus-visible { color: var(--eh-orange-bright); outline: none; }
+.eh-list button[aria-current="true"] { color: var(--eh-orange); }
 .eh-list span:last-child { color: var(--eh-dim); font-size: 12px; text-align: right; white-space: nowrap; }
 .eh-list small { display: block; color: var(--eh-dim); font-size: 12px; }
-.eh-upgrades { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 14px; }
-.eh-upgrades li { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; }
+.eh-upgrades { list-style: none; margin: 16px 0 0; padding: 0; display: grid; }
+.eh-upgrades li { display: flex; align-items: flex-start; justify-content: space-between; gap: 14px; padding: 12px 0; }
+.eh-upgrades li + li { border-top: 1px solid var(--eh-line); }
 .eh-upgrades p { margin: 3px 0 0; font-size: 13px; color: var(--eh-dim); }
-.eh-upgrades .eh-btn { padding: 7px 12px; font-size: 13px; white-space: nowrap; }
-.eh-btn:disabled { opacity: 0.45; cursor: default; }
-.eh-btn:disabled:hover { border-color: var(--eh-line); }
+.eh-upgrades .eh-btn { white-space: nowrap; }
 
 /* ── Mode photo ── */
 .eh-photo {
@@ -278,19 +330,16 @@
   bottom: 20px;
   transform: translateX(-50%);
   display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 8px 8px 8px 16px;
+  align-items: baseline;
+  gap: 24px;
+  padding: 10px 20px;
   font-size: 13px;
   color: var(--eh-dim);
-  background: rgba(17, 21, 29, 0.6);
-  border: 1px solid var(--eh-line);
-  border-radius: 4px;
+  background: var(--eh-veil);
   opacity: 0.55;
   transition: opacity 0.3s;
 }
 .eh-photo:hover, .eh-photo:focus-within { opacity: 1; }
-.eh-photo .eh-btn { padding: 6px 12px; }
 
 /* ── Fin ── */
 .eh-ending { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
@@ -328,17 +377,18 @@
   display: grid;
   place-items: center;
   padding: 24px;
-  background: #000;
+  background: var(--eh-black);
   overflow-y: auto;
-  animation: eh-in 2.5s ease-out;
+  animation: eh-in 2.5s var(--ease-out, ease-out);
 }
 .eh-end-body { max-width: 640px; }
-.eh-end .eh-title { font-size: clamp(30px, 4.6vw, 60px); margin: 8px 0 22px; }
-.eh-end p { margin: 0 0 14px; font-size: 17px; color: var(--eh-dim); }
+.eh-end .eh-title { font-size: clamp(30px, 4.6vw, 60px); margin: 12px 0 24px; }
+.eh-end p { margin: 0 0 14px; font-size: 17px; color: hsl(36 36% 94% / 0.78); }
 .eh-end p:nth-of-type(2) { color: var(--eh-white); font-family: "Instrument Serif", Georgia, serif; font-size: 23px; line-height: 1.3; font-style: italic; }
-.eh-end-stats { margin: 26px 0 0; display: grid; gap: 10px; }
-.eh-end-stats dt { font-size: 11px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--eh-dim); }
-.eh-end-stats dd { margin: 2px 0 0; }
+.eh-end-stats { margin: 28px 0 0; display: grid; }
+.eh-end-stats > div { padding: 10px 0; border-top: 1px solid var(--eh-line); }
+.eh-end-stats dt { font: 400 11px/1.3 "Departure Mono", ui-monospace, monospace; letter-spacing: 0.04em; text-transform: uppercase; color: var(--eh-dim); }
+.eh-end-stats dd { margin: 3px 0 0; }
 @media (prefers-reduced-motion: reduce) {
   .eh-end { animation: none; }
 }
@@ -351,7 +401,7 @@
 .eh-chart-star { cursor: pointer; }
 .eh-chart-pick { fill: none; stroke: var(--eh-orange-bright); stroke-width: 0.6; }
 .eh-chart-star:hover circle:nth-child(2) { opacity: 1; }
-.eh-map-detail { display: flex; align-items: center; justify-content: space-between; gap: 14px; margin-top: 8px; padding: 12px 14px; border: 1px solid var(--eh-line); border-radius: 3px; }
+.eh-map-detail { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-top: 8px; padding: 12px 0; border-top: 1px solid var(--eh-line); border-bottom: 1px solid var(--eh-line); }
 .eh-map-detail p { margin: 2px 0 0; font-size: 13px; color: var(--eh-dim); }
 .eh-jump {
   position: absolute;
@@ -393,13 +443,11 @@
   left: 50%;
   top: 58%;
   transform: translateX(-50%);
-  padding: 7px 14px;
-  background: rgba(17, 21, 29, 0.72);
-  border: 1px solid var(--eh-line);
-  border-radius: 4px;
+  padding: 8px 16px;
+  background: var(--eh-veil);
   white-space: nowrap;
 }
-.eh-prompt kbd { font-family: "Geist Mono", ui-monospace, monospace; color: var(--eh-orange-bright); margin-right: 6px; }
+.eh-prompt kbd { font-family: "Departure Mono", ui-monospace, monospace; color: var(--eh-orange-bright); margin-right: 8px; }
 .eh-note-card {
   position: absolute;
   left: 50%;
@@ -408,14 +456,12 @@
   width: min(560px, calc(100vw - 32px));
   max-height: 80vh;
   overflow-y: auto;
-  padding: 26px 30px;
-  background: rgba(17, 21, 29, 0.9);
-  border: 1px solid var(--eh-line);
-  border-left: 2px solid var(--eh-orange);
-  border-radius: 4px;
+  padding: 28px 30px;
+  background: var(--eh-veil);
+  border-top: 1px solid var(--eh-line);
   backdrop-filter: blur(10px);
   pointer-events: auto;
-  animation: eh-in 0.3s ease-out;
+  animation: eh-in var(--dur-2, 0.45s) var(--ease-out, ease-out);
 }
 .eh-note-card p { margin: 12px 0 0; font-family: "Instrument Serif", Georgia, serif; font-size: 22px; line-height: 1.35; white-space: pre-line; }
-.eh-note-card .eh-btn { margin-top: 20px; font-size: 13px; padding: 8px 14px; }
+.eh-note-card .eh-btn { margin-top: 22px; }

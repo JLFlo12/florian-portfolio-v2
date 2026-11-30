@@ -1,13 +1,28 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Send, Bot, User, Mic, Volume2, VolumeX } from 'lucide-react';
+import React, { useState, useRef, useEffect, useLayoutEffect } from 'react';
+import { Link, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
+import { useLenis } from '@/components/fx/SmoothScroll';
+import type { DynamicProject } from '@/hooks/useDynamicProjects';
 import { toast } from 'sonner';
 import ReactMarkdown from 'react-markdown';
-import { AccentTitle, useReveal } from '@/lib/motion';
 import { buildJarvisContext } from '@/lib/jarvisContext';
 import { useDynamicProjects } from '@/hooks/useDynamicProjects';
-import JarvisOrb, { type OrbMode } from '@/components/fx/JarvisOrb';
+import JarvisBust, { type JarvisBustHandle } from '@/components/fx/JarvisBust';
+import type { BustMood } from '@/components/three/asciiBust';
 import { canListen, canSpeak, listen, Speaker, type Listener } from '@/lib/voice';
+
+/* ───────────────────────────────────────────────────────────────
+   JARVIS, deux essais (2026-11-26) : l'INTERVIEW par défaut, le BUSTE QUI PARLE avec ?v=2 (même logique, deux rendus).
+   L'interview : la conversation se lit comme une interview de magazine (questions en mono capitales, réponses en
+   grand texte, des filets entre les échanges ; pas de bulles ni d'avatars) ; au départ, quatre questions prêtes ; sous
+   chaque réponse, des liens vers les projets qu'elle cite (et vers Contact ou le CV) ; une seule ligne pour écrire,
+   collée en bas de l'écran.
+   Le buste qui parle : Jarvis a le visage du buste du pied de page, en grand (fx/JarvisBust) ; son humeur
+   change son rendu : au repos, la gravure ; il écoute ou lit ce qu'on tape, en binaire ; il réfléchit, en pixels, en
+   tournant la tête ; il répond, en ASCII, et ses grains s'envolent à chaque morceau de réponse. Sa réponse s'affiche
+   dessous, comme des sous-titres (le dernier échange ; « Transcription » montre toute la conversation). Au départ,
+   quatre questions prêtes. Une seule ligne pour écrire ; on touche le buste (ou « Micro ») pour lui parler.
+   ─────────────────────────────────────────────────────────────── */
 
 type Msg = { role: 'user' | 'assistant'; content: string };
 type ApiMsg = { role: 'system' | 'user' | 'assistant'; content: string };
@@ -102,6 +117,20 @@ async function streamChat({
   onDone();
 }
 
+// Projets cités dans une réponse (titre entier, ou tous ses mots importants), plus Contact et le CV s'il en parle
+const norm = (v: string) => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+const STOP = new Set(['dans', 'pour', 'avec', 'sans', 'sous', 'from', 'with', 'into', 'the', 'and']);
+function citedLinks(answer: string, projects: DynamicProject[]) {
+  const a = norm(answer);
+  const cited = projects.filter((pr) => {
+    const t = norm(pr.title);
+    if (t.length > 2 && a.includes(t)) return true;
+    const words = t.split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w));
+    return words.length > 0 && words.every((w) => a.includes(w));
+  }).slice(0, 3);
+  return { cited, contact: /\bcontact\b/.test(a), cv: /\bcv\b/.test(a) };
+}
+
 const Chatbot = () => {
   const { t, i18n } = useTranslation();
   const lang = i18n.language?.startsWith('en') ? 'en' : 'fr';
@@ -117,7 +146,21 @@ const Chatbot = () => {
   const scroller = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const page = useRef<HTMLDivElement>(null);
-  useReveal(page);
+  const bust = useRef<JarvisBustHandle>(null);
+  const dock = useRef<HTMLDivElement>(null);
+  const [inset, setInset] = useState(0);       // place gardée en bas pour les sous-titres : le buste se cadre au-dessus
+  const [all, setAll] = useState(false);        // « Transcription » : toute la conversation, sinon le dernier échange
+  const { search } = useLocation();
+  const bustView = new URLSearchParams(search).get('v') === '2';   // l'essai du buste qui parle
+  const lenis = useLenis();
+  const log = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = dock.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setInset(Math.round(el.offsetHeight + 16)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   // État lu par les fonctions appelées plus tard (fin de l'écoute, fin de la voix) : toujours à jour
   const messagesRef = useRef(messages);
@@ -129,11 +172,27 @@ const Chatbot = () => {
   const speaker = useRef<Speaker | null>(null);
   const conversation = useRef(false); // conversation vocale : le micro se rouvre après chaque réponse dite à voix haute
 
-  // Descend automatiquement dans le fil de discussion (sans faire défiler toute la page)
+  // Buste : les sous-titres descendent avec la réponse. Interview : une nouvelle question vient en haut de l'écran
   useEffect(() => {
     const el = scroller.current;
     if (el) el.scrollTo({ top: el.scrollHeight, behavior: 'smooth' });
   }, [messages]);
+  const asked = messages.filter((m) => m.role === 'user').length;
+  useEffect(() => {
+    const el = log.current?.lastElementChild as HTMLElement | null | undefined;
+    // la première question est déjà sous le titre (sauf sur téléphone, où le titre prend l'écran)
+    if (!el || asked < (window.innerWidth < 768 ? 1 : 2)) return;
+    const navH = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--nav-h')) || 64;
+    // une image plus tard, la page a grandi (le nouvel échange garde un écran de haut) : le défilement doux recalcule
+    // sa hauteur avant d'y aller (sinon il s'arrête à l'ancienne fin de page)
+    const raf = requestAnimationFrame(() => {
+      if (lenis) {
+        lenis.resize();
+        lenis.scrollTo(el, { offset: -(navH + 28), duration: 1 });
+      } else window.scrollTo({ top: el.getBoundingClientRect().top + window.scrollY - navH - 28, behavior: 'smooth' });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [asked, lenis]);
 
   // Voix chargées à l'avance ; en quittant la page, le micro et la voix s'arrêtent
   useEffect(() => {
@@ -196,7 +255,7 @@ const Chatbot = () => {
         // Le contexte à jour (date, projets, profil) précède la conversation, sans être affiché
         // (le serveur ne garde que les 10 derniers messages : on n'envoie pas plus)
         messages: [{ role: 'system', content: buildJarvisContext({ projects, lang: i18n.language }) }, ...history.slice(-(MAX_HISTORY - 1)), userMsg],
-        onDelta: (chunk) => { upsertAssistant(chunk); voice?.push(chunk); },
+        onDelta: (chunk) => { upsertAssistant(chunk); voice?.push(chunk); bust.current?.puff(); },
         onDone: () => { busy.current = false; setIsLoading(false); voice?.end(); },
         errors: { tooMany: t('chatbot.tooMany'), noCredits: t('chatbot.noCredits') },
       });
@@ -255,16 +314,24 @@ const Chatbot = () => {
     if (!next) { conversation.current = false; hush(); }
   };
 
-  // Sphère de Jarvis : elle écoute, réfléchit en attendant la réponse, puis bat comme un cœur pendant qu'il répond ou parle
-  const orbMode: OrbMode = listening ? 'listening'
+  // Humeur de Jarvis (son buste) : il écoute (micro) ou lit ce qu'on tape, réfléchit en attendant la réponse, puis répond
+  // (texte qui arrive, ou sa voix) ; sinon, au repos
+  const typing = input.trim().length > 0 && !isLoading;
+  const mood: BustMood = listening || typing ? 'listening'
     : isLoading && messages[messages.length - 1]?.role !== 'assistant' ? 'thinking'
     : isLoading || talking ? 'speaking' : 'idle';
   const status = {
-    listening: t('chatbot.listening'),
-    thinking: t('chatbot.thinking'),
-    speaking: t('chatbot.speaking'),
-    idle: canListen ? t('chatbot.voiceHint') : '',
-  }[orbMode];
+    listening: listening ? t('chatbot.st.listening') : t('chatbot.st.reading'),
+    thinking: t('chatbot.st.thinking'),
+    speaking: t('chatbot.st.speaking'),
+    idle: canListen ? t('chatbot.voiceHint') : t('chatbot.st.idle'),
+  }[mood];
+
+  // sous-titres : le dernier échange (sa question, puis la réponse), ou toute la conversation
+  let from = messages.length;
+  while (from > 0 && messages[from - 1].role !== 'user') from--;
+  const shown = all ? messages : messages.slice(Math.max(0, from - 1));
+  const suggestions = [t('chatbot.s1'), t('chatbot.s2'), t('chatbot.s3'), t('chatbot.s4')];
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
@@ -273,147 +340,187 @@ const Chatbot = () => {
     }
   };
 
-  return (
-    <div ref={page} className="flex min-h-[100svh] flex-col overflow-x-clip pb-8 pt-[calc(var(--nav-h)+28px)]">
-      <div className="container-x flex max-w-5xl flex-1 flex-col">
-        {/* En-tête centré : la sphère de Jarvis (on la touche pour lui parler), puis le titre et l'état */}
-        <header className="mb-6 flex flex-col items-center text-center">
-          {canListen ? (
-            <button
-              type="button"
-              onClick={toggleMic}
-              disabled={isLoading}
-              aria-pressed={listening}
-              aria-label={listening ? t('chatbot.micStop') : t('chatbot.mic')}
-              className="jarvis-orb-btn"
-            >
-              <JarvisOrb mode={orbMode} />
-            </button>
-          ) : (
-            <JarvisOrb mode={orbMode} />
-          )}
-          <AccentTitle as="h1" text="Jarvis" serifWords={0} band={0.12} className="mt-6 display-xl text-[clamp(2.6rem,7vw,5rem)]" />
-          <p className="mt-2 max-w-md text-sm text-muted-foreground" data-reveal>{t('chatbot.subtitle')}</p>
-          <p className="mt-3 min-h-[1rem] font-mono text-[.7rem] uppercase tracking-[.14em] text-primary" aria-live="polite">{status}</p>
+  // l'interview : les échanges (question, puis réponse), et les questions prêtes pas encore posées
+  const exchanges: { q: string; a: string }[] = [];
+  messages.forEach((m) => {
+    if (m.role === 'user') exchanges.push({ q: m.content, a: '' });
+    else if (exchanges.length) exchanges[exchanges.length - 1].a = m.content;
+  });
+  const askedSet = new Set(messages.filter((m) => m.role === 'user').map((m) => m.content));
+  const remaining = suggestions.filter((q) => !askedSet.has(q));
+  const statusLine = (
+    <p className="iv__status" aria-live="polite"><span>Jarvis</span>{mood === 'idle' ? t('chatbot.st.idle') : status}</p>
+  );
+  const controls = (
+    <div className="jv__ctrls">
+      {canListen && (
+        <button type="button" className="jv__ctrl" onClick={toggleMic} disabled={isLoading} aria-pressed={listening}>
+          {listening ? t('chatbot.micStop') : t('chatbot.micShort')}
+        </button>
+      )}
+      {canSpeak && (
+        <button type="button" className="jv__ctrl" onClick={toggleVoice} aria-pressed={voiceOn} title={t('chatbot.voice')}>
+          {t('chatbot.voiceShort')}[{voiceOn ? 'ON' : 'OFF'}]
+        </button>
+      )}
+      <button type="button" className="jv__ctrl jv__ctrl--send" onClick={() => send()} disabled={!input.trim() || isLoading}>
+        {t('chatbot.send')} <span aria-hidden="true">↵</span>
+      </button>
+    </div>
+  );
+
+  if (!bustView) return (
+    <div ref={page} className="iv">
+      <div className="container-x iv__wrap">
+        <header className="iv__head">
+          <p className="iv__eyebrow">{t('chatbot.ivEyebrow')}</p>
+          <h1 className="iv__title">{t('chatbot.ivTitle')}</h1>
+          <p className="iv__lede">{t('chatbot.intro')}</p>
         </header>
 
-        {/* Fenêtre de discussion */}
-        <div className="panel relative flex flex-1 flex-col" data-reveal>
-          <div className="hud-frame inset-2" aria-hidden="true"><i /><i /><i /><i /></div>
-
-          <div ref={scroller} data-lenis-prevent className="relative max-h-[62vh] min-h-[300px] flex-1 space-y-5 overflow-y-auto p-5 sm:p-7">
-            {/* Accueil (la sphère, au-dessus, représente déjà Jarvis) */}
-            {messages.length === 0 && (
-              <div className="flex h-full min-h-[240px] flex-col items-center justify-center gap-2 text-center">
-                <p className="font-display text-xl font-bold [font-stretch:110%]">{t('chatbot.welcome')}</p>
-                <p className="text-sm text-muted-foreground">{t('chatbot.hint')}</p>
-              </div>
-            )}
-
-            {messages.map((msg, i) => (
-              <div key={i} className={`flex gap-3 ${msg.role === 'user' ? 'flex-row-reverse' : ''}`}>
-                <div className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full border ${msg.role === 'user' ? 'border-primary/40 bg-primary/15' : 'border-border bg-muted'}`}>
-                  {msg.role === 'user' ? <User className="h-4 w-4 text-primary" /> : <Bot className="h-4 w-4 text-foreground/70" />}
-                </div>
-                <div className={`max-w-[85%] rounded-2xl px-4 py-3 text-sm leading-relaxed ${
-                  msg.role === 'user'
-                    ? 'whitespace-pre-wrap rounded-br-md bg-primary text-primary-foreground'
-                    : 'rounded-bl-md border border-border bg-muted/60 text-foreground'
-                }`}>
-                  {msg.role === 'assistant' ? (
-                    <div className="prose prose-sm max-w-none dark:prose-invert
-                      [&_a]:text-primary [&_a]:underline [&_a]:underline-offset-2
-                      [&_blockquote]:border-l-2 [&_blockquote]:border-primary/30 [&_blockquote]:pl-3 [&_blockquote]:italic [&_blockquote]:text-muted-foreground
-                      [&_code]:rounded-md [&_code]:bg-background/50 [&_code]:px-1.5 [&_code]:py-0.5 [&_code]:font-mono [&_code]:text-xs
-                      [&_h1]:mb-1.5 [&_h1]:mt-3 [&_h1]:text-lg [&_h1]:font-semibold
-                      [&_h2]:mb-1.5 [&_h2]:mt-3 [&_h2]:text-base [&_h2]:font-semibold
-                      [&_h3]:mb-1 [&_h3]:mt-2 [&_h3]:text-sm [&_h3]:font-semibold
-                      [&_hr]:my-3 [&_hr]:border-border [&_li]:my-0.5 [&_ol]:my-2 [&_p]:my-1.5 [&_p]:leading-relaxed
-                      [&_pre]:my-2 [&_pre]:overflow-x-auto [&_pre]:rounded-xl [&_pre]:bg-background/50 [&_pre]:p-3
-                      [&_strong]:font-semibold [&_strong]:text-foreground
-                      [&_table]:border-collapse [&_td]:border-t [&_td]:border-border [&_td]:px-3 [&_td]:py-1.5 [&_td]:text-xs
-                      [&_th]:bg-muted/50 [&_th]:px-3 [&_th]:py-1.5 [&_th]:text-left [&_th]:text-xs [&_th]:font-semibold [&_ul]:my-2">
-                      <ReactMarkdown>{msg.content}</ReactMarkdown>
-                      {isLoading && i === messages.length - 1 && (
-                        <span className="ml-0.5 inline-block h-4 w-1.5 animate-pulse rounded-full bg-primary" />
-                      )}
-                    </div>
-                  ) : (
-                    msg.content
-                  )}
-                </div>
-              </div>
+        {/* questions prêtes (avant la première question) */}
+        {exchanges.length === 0 && (
+          <ul className="iv__ready">
+            {suggestions.map((q) => (
+              <li key={q}>
+                <button type="button" className="iv__ask" onClick={() => send(q)} disabled={isLoading}>
+                  {q}<span aria-hidden="true">→</span>
+                </button>
+              </li>
             ))}
+          </ul>
+        )}
 
-            {isLoading && messages[messages.length - 1]?.role === 'user' && (
-              <div className="flex gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full border border-border bg-muted">
-                  <Bot className="h-4 w-4 text-foreground/70" />
-                </div>
-                <div className="rounded-2xl rounded-bl-md border border-border bg-muted/60 px-4 py-3">
-                  <div className="flex items-center gap-1.5">
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary" style={{ animationDelay: '0ms' }} />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary" style={{ animationDelay: '150ms' }} />
-                    <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-primary" style={{ animationDelay: '300ms' }} />
+        {/* l'interview : chaque échange, une question puis sa réponse, entre deux filets */}
+        <div ref={log} className="iv__log">
+          {exchanges.map(({ q, a }, i) => {
+            const last = i === exchanges.length - 1;
+            const done = !(last && isLoading);
+            const links = done && a ? citedLinks(a, projects) : null;
+            return (
+              <article key={i} className="iv__ex">
+                <p className="iv__q"><span>Q.</span>{q}</p>
+                <div className="iv__a">
+                  <span className="iv__who" aria-hidden="true">R.</span>
+                  <div className="iv__text">
+                    {a ? <ReactMarkdown>{a}</ReactMarkdown> : <span className="iv__wait" aria-label={t('chatbot.st.thinking')} />}
                   </div>
                 </div>
-              </div>
-            )}
-          </div>
+                {links && (links.cited.length > 0 || links.contact || links.cv) && (
+                  <p className="iv__links">
+                    {links.cited.map((pr) => (
+                      <Link key={pr.id} to={`/projects/dynamic-${pr.id}`} className="iv__link">{t('chatbot.seeProject')} · {pr.title} <span aria-hidden="true">↗</span></Link>
+                    ))}
+                    {links.contact && <Link to="/contact" className="iv__link">{t('chatbot.writeTo')} <span aria-hidden="true">↗</span></Link>}
+                    {links.cv && <Link to="/cv" className="iv__link">{t('chatbot.seeCv')} <span aria-hidden="true">↗</span></Link>}
+                  </p>
+                )}
+              </article>
+            );
+          })}
+        </div>
 
-          {/* Saisie */}
-          <div className="relative border-t border-border p-4">
-            <div className="flex items-center gap-2.5">
-              {/* Réponses à voix haute (activées par défaut, choix mémorisé) */}
-              {canSpeak ? (
-                <button
-                  type="button"
-                  onClick={toggleVoice}
-                  aria-pressed={voiceOn}
-                  aria-label={t('chatbot.voice')}
-                  title={t('chatbot.voice')}
-                  className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:text-primary aria-pressed:text-primary"
-                >
-                  {voiceOn ? <Volume2 className="h-4 w-4" /> : <VolumeX className="h-4 w-4" />}
-                </button>
-              ) : (
-                <span className="hidden font-mono text-sm text-primary sm:block">&gt;_</span>
-              )}
+        {/* une seule ligne pour écrire, collée en bas de l'écran ; au-dessus, l'état et les questions pas encore posées */}
+        <div className="iv__bar">
+          {statusLine}
+          {exchanges.length > 0 && remaining.length > 0 && !isLoading && (
+            <p className="iv__more">
+              <span>{t('chatbot.also')}</span>
+              {remaining.map((q) => <button key={q} type="button" className="jv__ask" onClick={() => send(q)}>{q}</button>)}
+            </p>
+          )}
+          <div className="jv__bar">
+            <label className="jv__field">
+              <span className="jv__prompt" aria-hidden="true">Q.</span>
               <input
                 ref={inputRef}
                 type="text"
                 value={input}
-                // Taper au clavier termine la conversation vocale
                 onChange={e => { setInput(e.target.value); conversation.current = false; }}
                 onKeyDown={handleKeyDown}
                 maxLength={MAX_QUESTION}
                 placeholder={listening ? t('chatbot.listening') : t('chatbot.placeholder')}
                 disabled={isLoading}
                 aria-label={t('chatbot.placeholder')}
-                className="h-12 min-w-0 flex-1 rounded-full border border-border bg-background/60 px-5 text-sm text-foreground transition-all placeholder:text-muted-foreground focus:border-primary/50 focus:outline-none focus:ring-2 focus:ring-primary/30 disabled:opacity-50"
+                className="jv__input"
               />
-              {canListen && (
-                <button
-                  type="button"
-                  onClick={toggleMic}
-                  disabled={isLoading}
-                  aria-pressed={listening}
-                  aria-label={listening ? t('chatbot.micStop') : t('chatbot.mic')}
-                  className={`mic-btn liquid inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full transition-colors disabled:pointer-events-none disabled:opacity-40 ${listening ? 'is-on text-primary' : 'text-foreground hover:text-primary'}`}
-                >
-                  <Mic className="h-5 w-5" />
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => send()}
-                disabled={!input.trim() || isLoading}
-                aria-label={t('chatbot.send')}
-                className="btn-neon h-12 w-12 !p-0 disabled:pointer-events-none disabled:opacity-40"
-              >
-                <Send className="h-4 w-4" />
-              </button>
+            </label>
+            {controls}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
+  return (
+    <div ref={page} className="jv">
+      <h1 className="sr-only">Jarvis</h1>
+      <JarvisBust
+        ref={bust}
+        mood={mood}
+        inset={inset}
+        onTouch={canListen && !isLoading ? toggleMic : undefined}
+        label={canListen ? t('chatbot.mic') : undefined}
+      />
+
+      <div ref={dock} className="jv__dock">
+        <p className="jv__status" aria-live="polite"><span>Jarvis</span>{status}</p>
+
+        {/* sous-titres */}
+        <div ref={scroller} data-lenis-prevent className="jv__subs">
+          {messages.length === 0 ? (
+            <div className="jv__intro">
+              <p className="jv__intro-text">{t('chatbot.intro')}</p>
+              <ul className="jv__suggest">
+                {suggestions.map((q) => (
+                  <li key={q}><button type="button" className="jv__ask" onClick={() => send(q)} disabled={isLoading}>{q}</button></li>
+                ))}
+              </ul>
             </div>
+          ) : shown.map((msg, i) => (msg.role === 'user' ? (
+            <p key={i} className="jv__q"><span>{t('chatbot.you')}</span>{msg.content}</p>
+          ) : (
+            <div key={i} className="jv__a"><ReactMarkdown>{msg.content}</ReactMarkdown></div>
+          )))}
+        </div>
+
+        {/* une seule ligne pour écrire, et les réglages en texte */}
+        <div className="jv__bar">
+          <label className="jv__field">
+            <span className="jv__prompt" aria-hidden="true">&gt;</span>
+            <input
+              ref={inputRef}
+              type="text"
+              value={input}
+              // Taper au clavier termine la conversation vocale
+              onChange={e => { setInput(e.target.value); conversation.current = false; }}
+              onKeyDown={handleKeyDown}
+              maxLength={MAX_QUESTION}
+              placeholder={listening ? t('chatbot.listening') : t('chatbot.placeholder')}
+              disabled={isLoading}
+              aria-label={t('chatbot.placeholder')}
+              className="jv__input"
+            />
+          </label>
+          <div className="jv__ctrls">
+            {canListen && (
+              <button type="button" className="jv__ctrl" onClick={toggleMic} disabled={isLoading} aria-pressed={listening}>
+                {listening ? t('chatbot.micStop') : t('chatbot.micShort')}
+              </button>
+            )}
+            {canSpeak && (
+              <button type="button" className="jv__ctrl" onClick={toggleVoice} aria-pressed={voiceOn} title={t('chatbot.voice')}>
+                {t('chatbot.voiceShort')}[{voiceOn ? 'ON' : 'OFF'}]
+              </button>
+            )}
+            {messages.length > 2 && (
+              <button type="button" className="jv__ctrl" onClick={() => setAll((v) => !v)} aria-pressed={all}>
+                {all ? t('chatbot.lastOnly') : t('chatbot.transcript')}
+              </button>
+            )}
+            <button type="button" className="jv__ctrl jv__ctrl--send" onClick={() => send()} disabled={!input.trim() || isLoading}>
+              {t('chatbot.send')} <span aria-hidden="true">↵</span>
+            </button>
           </div>
         </div>
       </div>

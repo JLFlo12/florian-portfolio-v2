@@ -1,6 +1,5 @@
 
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Copy } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import Logo from '@/components/Logo';
@@ -10,7 +9,7 @@ import TrackLinks, { TrackItem } from '@/components/TrackLinks';
 import TopoLines from '@/components/fx/TopoLines';
 import Sakura from '@/components/fx/Sakura';
 import { useReunionTime } from '@/components/Footer';
-import { gsap, hasFinePointer, prefersReducedMotion, useReveal } from '@/lib/motion';
+import { gsap, hasFinePointer, prefersReducedMotion, useReveal, EASE } from '@/lib/motion';
 import { isReady, onReady } from '@/lib/ready';
 
 const EMAIL = CONTACT.email;
@@ -59,9 +58,9 @@ const Contact = () => {
       gsap.set(lines, { attr: { 'stroke-dashoffset': 1 } });
       gsap.set(fades, { autoAlpha: 0, y: 18 });
       const tl = gsap.timeline({ paused: true, delay });
-      tl.to(lines, { attr: { 'stroke-dashoffset': 0 }, duration: 2.8, ease: 'power2.inOut', stagger: { each: 0.03, from: 'random' } }, 0)
-        .to(inners, { yPercent: 0, rotationX: 0, opacity: 1, duration: 1.3, ease: 'expo.out', stagger: 0.11, clearProps: 'transform' }, 0.1)
-        .to(fades, { autoAlpha: 1, y: 0, duration: 0.9, ease: 'power3.out', stagger: 0.08, clearProps: 'transform' }, 0.5)
+      tl.to(lines, { attr: { 'stroke-dashoffset': 0 }, duration: 2.8, ease: EASE.inOut, stagger: { each: 0.03, from: 'random' } }, 0)
+        .to(inners, { yPercent: 0, rotationX: 0, opacity: 1, duration: 1.3, ease: EASE.out, stagger: 0.11, clearProps: 'transform' }, 0.1)
+        .to(fades, { autoAlpha: 1, y: 0, duration: 0.9, ease: EASE.out, stagger: 0.08, clearProps: 'transform' }, 0.5)
         .call(() => setLive(true), [], 0.8);
       unsubscribe = onReady(() => tl.play());
     }, root);
@@ -70,8 +69,8 @@ const Contact = () => {
     let detach = () => {};
     const svg = topo.current;
     if (svg && hasFinePointer()) {
-      const x = gsap.quickTo(svg, 'x', { duration: 1.2, ease: 'power3.out' });
-      const y = gsap.quickTo(svg, 'y', { duration: 1.2, ease: 'power3.out' });
+      const x = gsap.quickTo(svg, 'x', { duration: 1.2, ease: EASE.out });
+      const y = gsap.quickTo(svg, 'y', { duration: 1.2, ease: EASE.out });
       const move = (e: PointerEvent) => {
         x((e.clientX / window.innerWidth - 0.5) * -22);
         y((e.clientY / window.innerHeight - 0.5) * -16);
@@ -115,9 +114,7 @@ const Contact = () => {
 
       {/* ——— Appel à collaborer ——— */}
       <section className="container-x mt-8">
-        <div className="panel relative overflow-hidden p-5 sm:p-8 lg:p-14" data-reveal>
-          <div className="pointer-events-none absolute -bottom-32 -left-20 h-80 w-[60%] rounded-full bg-primary/20 blur-[110px]" aria-hidden="true" />
-          <div className="hud-frame inset-4" aria-hidden="true"><i /><i /><i /><i /></div>
+        <div className="relative border-t border-border pt-[clamp(2.5rem,6vw,5rem)]" data-reveal>
           <div className="relative grid grid-cols-[minmax(0,1fr)] gap-10 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] lg:gap-14">
             <div className="min-w-0">
               <h2 className="font-display text-[clamp(1.75rem,7.4vw,4.6rem)] font-black uppercase leading-[.92] tracking-[-.04em] [font-stretch:125%] [overflow-wrap:anywhere] lg:text-[clamp(2.2rem,4.2vw,4.6rem)]">
@@ -125,8 +122,8 @@ const Contact = () => {
               </h2>
               <p className="mt-5 max-w-lg text-lg text-muted-foreground">{t('contact.collabText')}</p>
               <p className="label-mono mt-10">{t('contact.orDirect')}</p>
-              <button type="button" onClick={copyEmail} className="btn-ghost liquid mt-3 max-w-full !py-2.5 text-sm" aria-label={t('contact.copy')}>
-                <Copy className="h-4 w-4 flex-none" /> <span className="email-text truncate">{EMAIL}</span>
+              <button type="button" onClick={copyEmail} className="hero-links__a email-text mt-3 max-w-full truncate !normal-case" aria-label={t('contact.copy')}>
+                {EMAIL}
               </button>
             </div>
             <ContactForm />

@@ -72,8 +72,10 @@ export class CameraController {
     return this.out;
   }
 
-  /** Pose la caméra pour la progression t. pointer : -1..1 ; drift : flottement (animations d'ambiance). */
-  apply(camera: THREE.PerspectiveCamera, t: number, dt: number, pointer: THREE.Vector2, time: number, drift: boolean, width: number, height: number) {
+  /** Pose la caméra pour la progression t. pointer : -1..1 ; drift : flottement (animations d'ambiance) ;
+   *  free : liberté de la souris et du flottement (0 : la caméra reste exactement sur son plan, au plan d'ouverture et à
+   *  la fin, où l'image doit être celle du globe du hero, puis celle de l'étoile du parcours). */
+  apply(camera: THREE.PerspectiveCamera, t: number, dt: number, pointer: THREE.Vector2, time: number, drift: boolean, width: number, height: number, free = 1) {
     const s = this.sample(t);
     const aspect = width / height;
     this.pos.set(s[0], s[1], s[2]);
@@ -92,8 +94,8 @@ export class CameraController {
     const k = 1 - Math.exp(-dt * 2.6);
     this.sway.x += (pointer.x - this.sway.x) * k;
     this.sway.y += (pointer.y - this.sway.y) * k;
-    const fx = this.sway.x * 0.03 + (drift ? Math.sin(time * 0.21) * 0.004 + Math.sin(time * 0.083) * 0.003 : 0);
-    const fy = -this.sway.y * 0.02 + (drift ? Math.sin(time * 0.17 + 1.3) * 0.003 : 0);
+    const fx = (this.sway.x * 0.03 + (drift ? Math.sin(time * 0.21) * 0.004 + Math.sin(time * 0.083) * 0.003 : 0)) * free;
+    const fy = (-this.sway.y * 0.02 + (drift ? Math.sin(time * 0.17 + 1.3) * 0.003 : 0)) * free;
     const forward = this.fwd.copy(this.target).sub(this.pos);
     const dist = forward.length();
     forward.normalize();

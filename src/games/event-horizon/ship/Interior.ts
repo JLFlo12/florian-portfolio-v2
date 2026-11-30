@@ -414,7 +414,7 @@ export class Interior {
     ctx.fillStyle = '#e58a32'; ctx.fillRect(0, 0, 640, 6);
     ctx.textBaseline = 'top';
     const row = (label: string, value: string, y: number) => {
-      ctx.fillStyle = 'rgba(220,229,239,.55)'; ctx.font = '22px "Geist Mono", Consolas, monospace'; ctx.fillText(label, 28, y);
+      ctx.fillStyle = 'rgba(220,229,239,.55)'; ctx.font = '22px "Departure Mono", Consolas, monospace'; ctx.fillText(label, 28, y);
       ctx.fillStyle = '#dce5ef'; ctx.font = '600 32px "Segoe UI", system-ui, sans-serif'; ctx.fillText(value, 28, y + 26);
     };
     row('SYSTÈME', status.system, 22);

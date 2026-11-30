@@ -51,7 +51,8 @@ function rackPlane(w: number, h: number, offset = 0) {
   return g;
 }
 
-/* ——— Émetteur holographique : disque lumineux et cône de projection (origine 3D des panneaux) ——— */
+/* ——— Émetteur : disque lumineux (repère 3D de la ligne qui relie le texte au module). Son cône de projection
+   holographique est masqué depuis que le panneau est devenu du texte (2026-11-26). ——— */
 const HOLO_VERTEX = /* glsl */ `
 varying vec2 vUv;
 varying float vFace;
@@ -89,12 +90,13 @@ function emitter(b: Builder, parent: THREE.Object3D, pos: THREE.Vector3, A: Modu
   const cone = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 0.6, height, 32, 1, true).translate(0, height / 2 + 0.42, 0), material);
   cone.applyMatrix4(m);
   cone.renderOrder = 6;
+  cone.visible = false;
   parent.add(cone);
   return { geometry: cone.geometry, material };
 }
 
 /* ——— Parabole : surface en paraboloïde, nervures, quadripode et cornet d'alimentation. Axe de visée : +Y local ——— */
-function dish(base: Builder, parent: THREE.Object3D, R: number, depth: number, A?: ModuleAccents) {
+export function dish(base: Builder, parent: THREE.Object3D, R: number, depth: number, A?: ModuleAccents) {
   const b = base.fork();
   const group = new THREE.Group();
   const prof: Profile = [];

@@ -17,7 +17,7 @@ export const arc = (cx: number, cy: number, rx: number, ry: number, a0: number, 
     return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)];
   });
 
-/* Capitales : [largeur, traits] ; y de 0 (haut) à 14 (ligne de base) */
+/* Capitales et ponctuation : [largeur, traits] ; y de 0 (haut) à 14 (ligne de base) */
 export const GLYPHS: Record<string, [number, Pt[][]]> = {
   A: [10, [[[0, 14], [5, 0], [10, 14]], [[2.3, 8.6], [7.7, 8.6]]]],
   B: [10, [[[1, 14], [1, 0]], arc(1, 3.5, 7, 3.5, -Math.PI / 2, Math.PI / 2, 8), arc(1, 10.5, 8, 3.5, -Math.PI / 2, Math.PI / 2, 8)]],
@@ -42,6 +42,19 @@ export const GLYPHS: Record<string, [number, Pt[][]]> = {
   U: [10, [[[1, 0], ...arc(5, 9, 4, 5, Math.PI, 0, 10), [9, 0]]]],
   V: [10, [[[0, 0], [5, 14], [10, 0]]]],
   X: [10, [[[0.5, 0], [9.5, 14]], [[9.5, 0], [0.5, 14]]]],
+  W: [14, [[[0, 0], [3.4, 14], [7, 3.5], [10.6, 14], [14, 0]]]],
+  Y: [10, [[[0, 0], [5, 7.4]], [[10, 0], [5, 7.4], [5, 14]]]],
+  Z: [10, [[[0.5, 0.3], [9.5, 0], [0.5, 14], [9.8, 13.8]]]],
+  /* ponctuation (citation du pied de page) */
+  '.': [3, [arc(1.3, 13.1, 0.9, 0.9, 0, TAU, 6)]],
+  ',': [3, [[[1.6, 12.6], [1.8, 14.2], [0.4, 16.6]]]],
+  '-': [6, [[[0.5, 7.6], [5.5, 7.2]]]],
+  '—': [13, [[[0.5, 7.6], [12.5, 7.1]]]],
+  '“': [7, [[[2.2, -0.5], [0.8, 3]], [[5.6, -0.5], [4.2, 3]]]],
+  '”': [7, [[[2.4, -0.5], [1, 3]], [[5.8, -0.5], [4.4, 3]]]],
+  '’': [3, [[[2.2, -0.5], [0.9, 3]]]],
+  '«': [8, [[[3.6, 4.6], [0.6, 7.6], [3.6, 10.6]], [[7.4, 4.6], [4.4, 7.6], [7.4, 10.6]]]],
+  '»': [8, [[[0.6, 4.6], [3.6, 7.6], [0.6, 10.6]], [[4.4, 4.6], [7.4, 7.6], [4.4, 10.6]]]],
 };
 /* Lettres accentuées : lettre de base + un trait (accent grave, aigu, cédille) */
 const GRAVE: Pt[] = [[2.5, -4.5], [6, -1.8]];
@@ -84,6 +97,7 @@ export const handwrite = (text: string, { cap = 10, gap = 3.6, seed = 7, jitter 
   let x = 0;
   for (const ch of text) {
     if (ch === ' ') { x += 6 * S; continue; }
+    if (ch === '\u00a0' || ch === '\u202f') { x += 3 * S; continue; }   // espace insécable (fine) : « » restent collés au mot
     const accent = ACCENTED[ch];
     const glyph = GLYPHS[accent ? accent[0] : ch];
     if (!glyph) continue;

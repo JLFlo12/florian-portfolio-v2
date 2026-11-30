@@ -19,7 +19,7 @@
         { "key": "X-Frame-Options", "value": "DENY" },
         { "key": "Cross-Origin-Opener-Policy", "value": "same-origin" },
         { "key": "Permissions-Policy", "value": "camera=(), geolocation=(), payment=(), usb=(), microphone=(self)" },
-        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-huw47cSgwYCcIrdnAGDG5ul+pn0SGrisauph2Lw9tqg='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://esphltubteoswpkqbszo.supabase.co https://images.unsplash.com; font-src 'self'; connect-src 'self' blob: data: https://esphltubteoswpkqbszo.supabase.co https://formsubmit.co; media-src 'self' blob: data:; frame-src https://gamma.app https://www.canva.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://formsubmit.co; frame-ancestors 'none'; upgrade-insecure-requests" }
+        { "key": "Content-Security-Policy", "value": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-uvkwqsnz3aJVl7YpYtsLl6eSiM/nggaKfFBAHl/rm/Y='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://esphltubteoswpkqbszo.supabase.co https://images.unsplash.com; font-src 'self'; connect-src 'self' blob: data: https://esphltubteoswpkqbszo.supabase.co https://formsubmit.co; media-src 'self' blob: data:; frame-src https://gamma.app https://www.canva.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self' https://formsubmit.co; frame-ancestors 'none'; upgrade-insecure-requests" }
       ]
     }
   ]

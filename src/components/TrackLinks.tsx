@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { gsap, prefersReducedMotion, scrambleText } from '@/lib/motion';
+import { gsap, prefersReducedMotion, scrambleText, EASE } from '@/lib/motion';
 
 /* ───────────────────────────────────────────────────────────────
    Liste de liens en très grandes capitales (inspirée du menu de
@@ -82,8 +82,8 @@ const TrackLine = ({ on }: { on: boolean }) => {
     const off = hiddenOffset(p);
     gsap.killTweensOf(p);
     if (prefersReducedMotion()) { gsap.set(p, { strokeDashoffset: on ? 0 : off }); return; }
-    if (on) gsap.fromTo(p, { strokeDashoffset: off }, { strokeDashoffset: 0, duration: 1.1, ease: 'expo.out' });
-    else gsap.to(p, { strokeDashoffset: -off, duration: 0.55, ease: 'power2.in' });
+    if (on) gsap.fromTo(p, { strokeDashoffset: off }, { strokeDashoffset: 0, duration: 1.1, ease: EASE.out });
+    else gsap.to(p, { strokeDashoffset: -off, duration: 0.55, ease: EASE.in });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [on, box.w]);
 

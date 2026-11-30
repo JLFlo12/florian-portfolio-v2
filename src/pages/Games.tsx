@@ -1,6 +1,5 @@
 import React, { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Play, Lock, Bird, Building2, Construction, Footprints, Orbit, Worm } from 'lucide-react';
 import DinoRunner from '@/components/games/DinoRunner';
 import FlappyBird from '@/components/games/FlappyBird';
 import SnakeGame from '@/components/games/SnakeGame';
@@ -8,24 +7,22 @@ import GuessBuilding from '@/components/games/GuessBuilding';
 import TowerCrane from '@/components/games/TowerCrane';
 import EventHorizon from '@/components/games/EventHorizon';
 import SectionHeading from '@/components/SectionHeading';
-import Sakura from '@/components/fx/Sakura';
+import SpaceDrift from '@/components/fx/SpaceDrift';
 import { gsap, prefersReducedMotion, useReveal } from '@/lib/motion';
 
 interface GameCard {
   id: string;
-  icon: React.ReactNode;
   available: boolean;
 }
 
-// Noms et descriptions traduits dans i18n (games.list.<id>) ; icônes dans la palette du site
-const iconClass = 'h-9 w-9 text-primary';
+// Noms et descriptions traduits dans i18n (games.list.<id>)
 const games: GameCard[] = [
-  { id: 'dino', icon: <Footprints className={iconClass} strokeWidth={1.5} />, available: true },
-  { id: 'flappy', icon: <Bird className={iconClass} strokeWidth={1.5} />, available: true },
-  { id: 'snake', icon: <Worm className={iconClass} strokeWidth={1.5} />, available: true },
-  { id: 'guess-building', icon: <Building2 className={iconClass} strokeWidth={1.5} />, available: true },
-  { id: 'tower-crane', icon: <Construction className={iconClass} strokeWidth={1.5} />, available: true },
-  { id: 'event-horizon', icon: <Orbit className={iconClass} strokeWidth={1.5} />, available: true },
+  { id: 'dino', available: true },
+  { id: 'flappy', available: true },
+  { id: 'snake', available: true },
+  { id: 'guess-building', available: true },
+  { id: 'tower-crane', available: true },
+  { id: 'event-horizon', available: true },
 ];
 
 const Games = () => {
@@ -57,8 +54,6 @@ const Games = () => {
       <div className="flex w-full flex-col items-center">
         <p className="eyebrow">
           <span className="eyebrow__index">{String(games.indexOf(game) + 1).padStart(2, '0')}</span>
-          <span className="eyebrow__rule" aria-hidden="true" />
-          <span className="eyebrow__label">games</span>
         </p>
         <h2 className="mb-10 mt-4 text-center font-display text-[clamp(2rem,5vw,3.6rem)] font-black uppercase leading-none tracking-[-.04em] [font-stretch:125%]">
           {t(`games.list.${game.id}.name`)}
@@ -70,8 +65,8 @@ const Games = () => {
 
   return (
     <div ref={page} className="relative overflow-x-clip pb-24 pt-[calc(var(--nav-h)+56px)]">
-      {/* Cerisier en fleurs et pétales qui tombent (plus discrets pendant une partie) */}
-      <Sakura calm={!!activeGame} />
+      {/* Le ciel de l'accueil : un champ d'étoiles discret qui dérive (à la place de l'ancien cerisier) */}
+      <SpaceDrift zone={page} astronaut={false} />
       <div className="container-x relative z-[1]">
         <div ref={stage}>
           {activeGame ? (
@@ -80,38 +75,18 @@ const Games = () => {
             <>
               <SectionHeading as="h1" index="//" label="games" title={t('games.title')} lede={t('games.subtitle')} />
 
-              <div className="mt-16 grid gap-5 sm:grid-cols-2 lg:grid-cols-3" data-stagger="flip">
-                {games.map((game, index) => (
-                  <article
-                    key={game.id}
-                    className={`panel group flex min-h-[300px] flex-col justify-between p-7 transition-transform duration-500 [transition-timing-function:var(--ease-out)] ${game.available ? 'hover:-translate-y-1.5' : 'opacity-55'}`}
-                  >
-                    <div className="flex items-start justify-between">
-                      <span className="inline-flex h-16 w-16 items-center justify-center rounded-2xl border border-border bg-muted/40 transition-transform duration-700 group-hover:rotate-[-6deg] group-hover:scale-110">
-                        {game.icon}
-                      </span>
-                      <span className="led text-sm text-muted-foreground">{String(index + 1).padStart(2, '0')}</span>
-                    </div>
-                    <div>
-                      <h3 className="font-display text-2xl font-extrabold uppercase leading-tight tracking-tight [font-stretch:115%]">{t(`games.list.${game.id}.name`)}</h3>
-                      <p className="mt-2 text-sm text-muted-foreground">{t(`games.list.${game.id}.text`)}</p>
-                      {game.available ? (
-                        <button
-                          type="button"
-                          onClick={() => setActiveGame(game.id)}
-                          className="btn-neon mt-6 !px-5 !py-2.5 text-sm"
-                        >
-                          <Play className="h-4 w-4" /> {t('games.play')}
-                        </button>
-                      ) : (
-                        <span className="btn-ghost pointer-events-none mt-6 !px-5 !py-2.5 text-sm opacity-70">
-                          <Lock className="h-4 w-4" /> {t('games.soon')}
-                        </span>
-                      )}
-                    </div>
-                  </article>
+              {/* la liste des jeux, en index de magazine : le nom en grand, une phrase, « Jouer » ; une ligne par jeu */}
+              <ul className="gm-list" data-stagger>
+                {games.map((game) => (
+                  <li key={game.id}>
+                    <button type="button" className="gm-row" disabled={!game.available} onClick={() => setActiveGame(game.id)}>
+                      <span className="gm-row__name">{t(`games.list.${game.id}.name`)}</span>
+                      <span className="gm-row__text">{t(`games.list.${game.id}.text`)}</span>
+                      <span className="gm-row__go">{game.available ? <>{t('games.play')} <span aria-hidden="true">→</span></> : t('games.soon')}</span>
+                    </button>
+                  </li>
                 ))}
-              </div>
+              </ul>
             </>
           )}
         </div>

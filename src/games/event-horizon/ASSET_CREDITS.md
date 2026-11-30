@@ -26,7 +26,7 @@ texture, aucune image, aucun son téléchargé. Tout est généré par le code.
 
 ## Polices
 
-L'interface réutilise les polices déjà chargées par le portfolio (Hubot Sans, Mona Sans, Geist Mono).
+L'interface réutilise les polices déjà chargées par le portfolio (Hubot Sans, Mona Sans, Departure Mono).
 
 ## Pour la suite
 

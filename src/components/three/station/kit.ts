@@ -53,38 +53,61 @@ const texture = (c: HTMLCanvasElement, srgb: boolean, repeat = true) => {
   return t;
 };
 
-/** Carte de relief depuis une carte de hauteur (gris), par différences de Sobel, avec bords qui se raccordent. */
-function normalFromHeight(height: HTMLCanvasElement, strength: number) {
+/** Pause coopérative : les longues boucles par pixel rendent la main au navigateur toutes les ~8 ms (la page reste
+    fluide pendant la génération, qui se fait pendant que l'on fait défiler le haut de l'accueil). Mêmes résultats. */
+export type Pause = () => Promise<void>;
+const slicer = (pause?: Pause) => {
+  let t = performance.now();
+  return async () => {
+    if (!pause || performance.now() - t < 8) return;
+    await pause();
+    t = performance.now();
+  };
+};
+
+/** Carte de relief depuis une carte de hauteur (gris), par différences de Sobel, avec bords qui se raccordent.
+    (Hauteurs lues une fois dans un tableau, voisins calculés par ligne : mêmes calculs qu'avant, ~3× plus vite ;
+    cette génération se fait pendant que l'on fait défiler le haut de l'accueil.) */
+async function normalFromHeight(height: HTMLCanvasElement, strength: number, pause?: Pause) {
+  const tick = slicer(pause);
   const w = height.width;
   const h = height.height;
   const src = height.getContext('2d')!.getImageData(0, 0, w, h).data;
+  const hv = new Float64Array(w * h);
+  for (let i = 0; i < hv.length; i++) hv[i] = src[i << 2] / 255;
   const { c, g } = canvas2d(w, h);
   const out = g.createImageData(w, h);
-  const H = (x: number, y: number) => src[((((y + h) % h) * w + ((x + w) % w)) << 2)] / 255;
+  const o = out.data;
   for (let y = 0; y < h; y++) {
+    await tick();
+    const rm = ((y - 1 + h) % h) * w;
+    const r0 = y * w;
+    const rp = ((y + 1) % h) * w;
     for (let x = 0; x < w; x++) {
-      const dx = (H(x + 1, y - 1) + 2 * H(x + 1, y) + H(x + 1, y + 1)) - (H(x - 1, y - 1) + 2 * H(x - 1, y) + H(x - 1, y + 1));
-      const dy = (H(x - 1, y + 1) + 2 * H(x, y + 1) + H(x + 1, y + 1)) - (H(x - 1, y - 1) + 2 * H(x, y - 1) + H(x + 1, y - 1));
+      const xm = x === 0 ? w - 1 : x - 1;
+      const xp = x === w - 1 ? 0 : x + 1;
+      const dx = (hv[rm + xp] + 2 * hv[r0 + xp] + hv[rp + xp]) - (hv[rm + xm] + 2 * hv[r0 + xm] + hv[rp + xm]);
+      const dy = (hv[rp + xm] + 2 * hv[rp + x] + hv[rp + xp]) - (hv[rm + xm] + 2 * hv[rm + x] + hv[rm + xp]);
       let nx = -dx * strength;
       let ny = dy * strength;
       let nz = 1;
       const l = Math.hypot(nx, ny, nz);
       nx /= l; ny /= l; nz /= l;
-      const i = (y * w + x) << 2;
-      out.data[i] = (nx * 0.5 + 0.5) * 255;
-      out.data[i + 1] = (ny * 0.5 + 0.5) * 255;
-      out.data[i + 2] = (nz * 0.5 + 0.5) * 255;
-      out.data[i + 3] = 255;
+      const i = (r0 + x) << 2;
+      o[i] = (nx * 0.5 + 0.5) * 255;
+      o[i + 1] = (ny * 0.5 + 0.5) * 255;
+      o[i + 2] = (nz * 0.5 + 0.5) * 255;
+      o[i + 3] = 255;
     }
   }
   g.putImageData(out, 0, 0);
   return c;
 }
 
-/* Bruit de valeur (taches, usure, froissé) */
+/* Bruit de valeur (taches, usure, froissé) ; mêmes valeurs qu'avant, sans fonction ni double modulo par échantillon */
 function valueNoise(rng: () => number, cells: number) {
-  const grid = Array.from({ length: cells * cells }, () => rng());
-  const at = (x: number, y: number) => grid[((y % cells + cells) % cells) * cells + ((x % cells + cells) % cells)];
+  const grid = new Float64Array(cells * cells);
+  for (let i = 0; i < grid.length; i++) grid[i] = rng();
   return (u: number, v: number) => {
     const x = u * cells;
     const y = v * cells;
@@ -94,8 +117,13 @@ function valueNoise(rng: () => number, cells: number) {
     const fy = y - yi;
     const sx = fx * fx * (3 - 2 * fx);
     const sy = fy * fy * (3 - 2 * fy);
-    const a = at(xi, yi) + (at(xi + 1, yi) - at(xi, yi)) * sx;
-    const b = at(xi, yi + 1) + (at(xi + 1, yi + 1) - at(xi, yi + 1)) * sx;
+    let x0 = xi % cells; if (x0 < 0) x0 += cells;
+    let y0 = yi % cells; if (y0 < 0) y0 += cells;
+    const x1 = x0 + 1 === cells ? 0 : x0 + 1;
+    const r0 = y0 * cells;
+    const r1 = (y0 + 1 === cells ? 0 : y0 + 1) * cells;
+    const a = grid[r0 + x0] + (grid[r0 + x1] - grid[r0 + x0]) * sx;
+    const b = grid[r1 + x0] + (grid[r1 + x1] - grid[r1 + x0]) * sx;
     return a + (b - a) * sy;
   };
 }
@@ -107,7 +135,8 @@ export interface SurfaceMaps { map: THREE.Texture; normalMap: THREE.Texture; orm
  * grilles d'aération, rivets, rares bandes de danger et marquages, usure.
  * Une tuile = 8 unités monde (les UV des pièces sont en mètres / 8).
  */
-export function panelMaps(seed: number, size: number, opts: { base: [number, number, number]; spread?: number; hazard?: number; light?: number }): SurfaceMaps {
+export async function panelMaps(seed: number, size: number, opts: { base: [number, number, number]; spread?: number; hazard?: number; light?: number }, pause?: Pause): Promise<SurfaceMaps> {
+  const tick = slicer(pause);
   const rng = makeRng(seed);
   const albedo = canvas2d(size);
   const height = canvas2d(size);
@@ -215,6 +244,7 @@ export function panelMaps(seed: number, size: number, opts: { base: [number, num
   const img = A.getImageData(0, 0, size, size);
   const ormImg = O.getImageData(0, 0, size, size);
   for (let i = 0, p = 0; i < size * size; i++, p += 4) {
+    if ((i & 1023) === 0) await tick();
     const u = (i % size) / size;
     const v = Math.floor(i / size) / size;
     const n = noise(u, v) * 0.6 + noise(u * 3.1 + 0.3, v * 3.1 + 0.7) * 0.4;
@@ -233,13 +263,14 @@ export function panelMaps(seed: number, size: number, opts: { base: [number, num
 
   return {
     map: texture(albedo.c, true),
-    normalMap: texture(normalFromHeight(height.c, 2.4), false),
+    normalMap: texture(await normalFromHeight(height.c, 2.4, pause), false),
     ormMap: texture(orm.c, false),
   };
 }
 
 /** Isolant multicouche doré, froissé (couvertures thermiques). */
-export function foilMaps(seed: number, size: number): SurfaceMaps {
+export async function foilMaps(seed: number, size: number, pause?: Pause): Promise<SurfaceMaps> {
+  const tick = slicer(pause);
   const rng = makeRng(seed);
   const albedo = canvas2d(size);
   const height = canvas2d(size);
@@ -251,6 +282,7 @@ export function foilMaps(seed: number, size: number): SurfaceMaps {
   const h = height.g.createImageData(size, size);
   const o = orm.g.createImageData(size, size);
   for (let y = 0; y < size; y++) {
+    await tick();
     for (let x = 0; x < size; x++) {
       const u = x / size;
       const v = y / size;
@@ -273,7 +305,7 @@ export function foilMaps(seed: number, size: number): SurfaceMaps {
     g.lineWidth = 3;
     for (let i = 1; i < 4; i++) { g.beginPath(); g.moveTo(0, (size * i) / 4); g.lineTo(size, (size * i) / 4); g.stroke(); }
   }
-  return { map: texture(albedo.c, true), normalMap: texture(normalFromHeight(height.c, 3), false), ormMap: texture(orm.c, false) };
+  return { map: texture(albedo.c, true), normalMap: texture(await normalFromHeight(height.c, 3, pause), false), ormMap: texture(orm.c, false) };
 }
 
 /** Bande de hublots éclairés (carte d'émission) : cadres sombres, cabines plus ou moins allumées. */
@@ -454,7 +486,7 @@ export function pcbMaps(seed: number) {
 }
 
 /** Panneau solaire : cellules sombres, fils de cuivre, bus ; le revers est traité à part (matériau doré). */
-export function solarMaps(seed: number) {
+export async function solarMaps(seed: number, pause?: Pause) {
   const rng = makeRng(seed);
   const S = 512;
   const albedo = canvas2d(S);
@@ -476,7 +508,7 @@ export function solarMaps(seed: number) {
       Hh.fillStyle = 'rgb(60,60,60)'; Hh.fillRect(x * cell, y * cell, cell, 3); Hh.fillRect(x * cell, y * cell, 3, cell);
     }
   }
-  return { map: texture(albedo.c, true), normalMap: texture(normalFromHeight(height.c, 1.6), false) };
+  return { map: texture(albedo.c, true), normalMap: texture(await normalFromHeight(height.c, 1.6, pause), false) };
 }
 
 /* ═══════════════ Géométrie ═══════════════ */

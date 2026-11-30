@@ -22,8 +22,8 @@ export default {
 			fontFamily: {
 				display: ['"Hubot Sans"', '"Arial Black"', 'system-ui', 'sans-serif'],
 				sans: ['"Mona Sans"', 'system-ui', '-apple-system', '"Segoe UI"', 'Roboto', 'sans-serif'],
-				mono: ['"Geist Mono"', 'ui-monospace', 'SFMono-Regular', 'Consolas', 'monospace'],
-				dot: ['Doto', '"Geist Mono"', 'ui-monospace', 'monospace'],
+				mono: ['"Departure Mono"', 'ui-monospace', 'SFMono-Regular', 'Consolas', 'monospace'],
+				dot: ['"Departure Mono"', 'ui-monospace', 'monospace'],
 				serif: ['"Instrument Serif"', 'Georgia', 'serif'],
 			},
 			colors: {

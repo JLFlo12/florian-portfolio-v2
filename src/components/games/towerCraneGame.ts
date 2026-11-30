@@ -644,7 +644,7 @@ export const draw = (ctx: CanvasRenderingContext2D, s: State, dpr: number) => {
   ctx.fillStyle = '#ffffff';
   ctx.font = '800 30px "Hubot Sans", system-ui, sans-serif';
   ctx.fillText(String(s.score), 84, 122);
-  ctx.font = '500 11px "Geist Mono", ui-monospace, monospace';
+  ctx.font = '400 11px "Departure Mono", ui-monospace, monospace';
   ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
   ctx.fillText(`${s.floors.length} ÉTAGES · ${s.floors.length * 3} M`, 84, 140);
   const wind = windAt(s);
@@ -661,7 +661,7 @@ export const draw = (ctx: CanvasRenderingContext2D, s: State, dpr: number) => {
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 15px "Hubot Sans", system-ui, sans-serif';
     ctx.fillText('Touchez ou Espace pour lâcher l\'étage', W / 2, 328);
-    ctx.font = '500 11px "Geist Mono", ui-monospace, monospace';
+    ctx.font = '400 11px "Departure Mono", ui-monospace, monospace';
     ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
     ctx.fillText('À moitié dans le vide, il bascule · 3 ratés = fin', W / 2, 350);
   }
@@ -677,7 +677,7 @@ export const draw = (ctx: CanvasRenderingContext2D, s: State, dpr: number) => {
     ctx.fillStyle = '#ffffff';
     ctx.font = '700 22px "Hubot Sans", system-ui, sans-serif';
     ctx.fillText(`Score : ${s.score}`, W / 2, H / 2 + 2);
-    ctx.font = '500 13px "Geist Mono", ui-monospace, monospace';
+    ctx.font = '400 13px "Departure Mono", ui-monospace, monospace';
     ctx.fillStyle = 'rgba(255, 255, 255, 0.75)';
     ctx.fillText(`${s.floors.length} étages · ${s.floors.length * 3} m · meilleur : ${Math.max(s.best, s.score)}`, W / 2, H / 2 + 30);
   }

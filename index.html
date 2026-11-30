@@ -45,16 +45,17 @@
     <!-- Base des projets (Supabase) : connexion ouverte à l'avance -->
     <link rel="preconnect" href="https://esphltubteoswpkqbszo.supabase.co" crossorigin>
 
-    <!-- Écran de chargement : affiché seulement si JS actif et animations autorisées.
+    <!-- Écran de chargement : affiché seulement si JS actif et animations autorisées. Le garde-fou de 15 s (si
+         l'application ne démarre pas) est gardé dans window.__bootGuard : le vieux PC de l'intro (lib/pcIntro.ts),
+         qui attend le visiteur, le suspend, et le démarrage le réarme.
          ⚠ La CSP (vercel.json) autorise ce script par son empreinte sha256 : si vous le modifiez,
-         recalculez-la, sinon il sera bloqué (thème clair et écran de chargement cassés). -->
+         recalculez-la, sinon il sera bloqué (écran de chargement cassé). -->
     <script>
       (function () {
         var r = document.documentElement;
         r.classList.add('js');
-        try { if (localStorage.getItem('theme') === 'light') r.classList.remove('dark'); } catch (e) {}
         if (!window.matchMedia('(prefers-reduced-motion: reduce)').matches) r.classList.add('is-loading');
-        setTimeout(function () { r.classList.remove('is-loading'); }, 6000);
+        window.__bootGuard = setTimeout(function () { r.classList.remove('is-loading'); }, 15000);
       })();
     </script>
 
@@ -73,6 +74,8 @@
 
   <body>
     <div id="root">
+      <!-- Écran de chargement, avant le démarrage de l'application : un curseur qui clignote (remplacé par React) -->
+      <div class="boot-static" aria-hidden="true"><i></i></div>
       <main class="seo-fallback">
         <h1>Florian GIRARDOT LAHOGUE</h1>
         <p><strong>Étudiant en 3e année de BUT Réseaux &amp; Télécommunications</strong>, parcours cybersécurité, à La Réunion.</p>

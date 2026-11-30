@@ -2,15 +2,16 @@ import * as THREE from 'three';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { MODULE_PLANS, type ModuleId } from '@/components/station/layout';
-import { dwellAt, presenceAt, type Timeline } from '@/components/station/scrollTimeline';
+import { antennaAt, dwellAt, presenceAt, stationFxAt, type Timeline } from '@/components/station/scrollTimeline';
 import { CameraController } from './CameraController';
 import { createSpaceEnvironment, type SpaceEnvironment } from './SpaceEnvironment';
 import { buildStation, type Station } from './StationModel';
 import { loadIndustrial, type IndustrialKit } from './IndustrialModules';
+import { planetState } from '@/components/three/planetState';
 import type { Quality } from './kit';
+import { gpuTier } from '@/components/three/webgl';
 
 /* ───────────────────────────────────────────────────────────────
    OrbitalScene : rendu de la station (chargé à part, seulement à l'approche de la section).
@@ -22,8 +23,9 @@ import type { Quality } from './kit';
    ─────────────────────────────────────────────────────────────── */
 
 export interface AnchorFrame { id: ModuleId; x: number; y: number; front: boolean; dist: number }
-/** speed : vitesse de la caméra (m/s, lissée) ; motion : à quel point le module visité est en train de s'animer (0..1). */
-export interface SceneFrame { t: number; anchors: AnchorFrame[]; speed: number; motion: number }
+/** speed : vitesse de la caméra (m/s, lissée) ; motion : à quel point le module visité est en train de s'animer (0..1) ;
+ *  fx : présence des effets de la station (0 au plan d'ouverture et à la fin, voir stationFxAt). */
+export interface SceneFrame { t: number; anchors: AnchorFrame[]; speed: number; motion: number; fx: number }
 
 export interface OrbitalScene {
   ready: Promise<void>;
@@ -31,31 +33,60 @@ export interface OrbitalScene {
   setPointer(x: number, y: number): void;
   setAmbient(on: boolean): void;
   setVisible(on: boolean): void;
+  /** thème clair : la même scène, sur papier (fondu d'une demi-seconde quand on change de thème) */
+  setLight(on: boolean): void;
   dispose(): void;
 }
 
 const GRADE = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } },
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) }, uFx: { value: 1 } },
   vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
   fragmentShader: /* glsl */ `
     uniform sampler2D tDiffuse;
-    uniform float uTime;
+    uniform float uTime, uFx;
     uniform vec2 uRes;
     varying vec2 vUv;
     float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
     void main() {
+      // uFx : 0 au plan d'ouverture et à la fin de la visite (l'image reste celle du globe du hero, puis celle de l'étoile
+      // du parcours), 1 pendant la visite
       vec2 c = vUv - 0.5;
       float r2 = dot(c, c);
       // Légère aberration chromatique sur les bords
-      vec2 off = c * r2 * 0.012;
+      vec2 off = c * r2 * 0.012 * uFx;
       vec3 col = vec3(texture2D(tDiffuse, vUv + off).r, texture2D(tDiffuse, vUv).g, texture2D(tDiffuse, vUv - off).b);
-      col *= 1.0 - smoothstep(0.12, 0.62, r2) * 0.55;
+      col *= 1.0 - smoothstep(0.12, 0.62, r2) * 0.55 * uFx;
       // Noir chaud du site (#0b0907, le fond des pages) : la scène se raccorde au reste de la page sans démarcation
-      col = max(col, vec3(0.0)) + vec3(0.0413, 0.0349, 0.0286) * (1.0 - col);
-      col += (hash(vUv * uRes + fract(uTime * 7.0) * 91.0) - 0.5) * 0.018;
+      col = max(col, vec3(0.0)) + vec3(0.0413, 0.0349, 0.0286) * (1.0 - col) * uFx;
+      col += (hash(vUv * uRes + fract(uTime * 7.0) * 91.0) - 0.5) * 0.018 * uFx;
       gl_FragColor = vec4(col, 1.0);
     }`,
 };
+
+/* Sortie : tone mapping ACES de three.js (exposition 1.05), dosé par uFx, puis sRGB. À uFx = 0 (plan d'ouverture tenu,
+   fin de la visite), la sortie est linéaire : les couleurs du globe et de l'étoile y sont exactement celles du hero et
+   du parcours (l'orange saturé du halo ne se retrouve pas à travers ACES). */
+const OUTPUT = {
+  uniforms: { tDiffuse: { value: null }, uFx: { value: 1 }, uExposure: { value: 1.05 } },
+  vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse;
+    uniform float uFx, uExposure;
+    varying vec2 vUv;
+    vec3 rrt(vec3 v) { return (v * (v + 0.0245786) - 0.000090537) / (v * (0.983729 * v + 0.4329510) + 0.238081); }
+    vec3 aces(vec3 c) {
+      const mat3 IN = mat3(vec3(0.59719, 0.07600, 0.02840), vec3(0.35458, 0.90834, 0.13383), vec3(0.04823, 0.01566, 0.83777));
+      const mat3 OUT = mat3(vec3(1.60475, -0.10208, -0.00327), vec3(-0.53108, 1.10813, -0.07276), vec3(-0.07367, -0.00605, 1.07602));
+      return clamp(OUT * rrt(IN * (c * uExposure / 0.6)), 0., 1.);
+    }
+    vec3 toSRGB(vec3 c) { return mix(c * 12.92, 1.055 * pow(max(c, vec3(0.)), vec3(1. / 2.4)) - .055, step(.0031308, c)); }
+    void main() {
+      vec3 c = max(texture2D(tDiffuse, vUv).rgb, vec3(0.));
+      gl_FragColor = vec4(toSRGB(mix(clamp(c, 0., 1.), aces(c), uFx)), 1.);
+    }`,
+};
+
+/* (le thème clair a été retiré : plus de passe papier) */
 
 const CLAMP = {
   uniforms: { tDiffuse: { value: null } },
@@ -77,6 +108,7 @@ export function createOrbitalScene(
   const q = opts.quality;
   const high = q === 'high';
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false });
+  renderer.debug.checkShaderErrors = false;   // pas de lecture synchrone des journaux de compilation (elle figeait la page au chargement)
   renderer.setClearColor(0x0b0907, 1);
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
@@ -86,7 +118,9 @@ export function createOrbitalScene(
   renderer.shadowMap.autoUpdate = false;
 
   const maxDpr = Math.min(window.devicePixelRatio || 1, high ? 1.6 : 1.25);
-  let dpr = maxDpr;
+  // puce intégrée : on part de la résolution où le régulateur finit par se poser (chaque palier réalloue les images de
+  // rendu : c'était une saccade à chaque fois, à l'arrivée sur le premier module)
+  let dpr = gpuTier() === 'low' ? Math.min(maxDpr, 0.85) : maxDpr;
   let width = 1;
   let height = 1;
 
@@ -120,9 +154,11 @@ export function createOrbitalScene(
   composer.addPass(new RenderPass(scene, camera));
   // Garde-fou : une valeur infinie ou NaN (reflet trop intense) noircirait toute l'image en passant par le bloom
   composer.addPass(new ShaderPass(CLAMP));
-  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), high ? 0.5 : 0.42, 0.5, 1.05);
+  const BLOOM = high ? 0.5 : 0.42;
+  const bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), BLOOM, 0.5, 1.05);
   composer.addPass(bloom);
-  composer.addPass(new OutputPass());
+  const output = new ShaderPass(OUTPUT);
+  composer.addPass(output);
   const grade = new ShaderPass(GRADE);
   composer.addPass(grade);
 
@@ -131,7 +167,7 @@ export function createOrbitalScene(
   const overview = stopOf.get('overview')!;
   const final = stopOf.get('final')!;
   const anchors = MODULE_PLANS.map((m) => ({ id: m.id, v: new THREE.Vector3(...m.anchor) }));
-  const frame: SceneFrame = { t: 0, anchors: anchors.map(({ id }) => ({ id, x: 0, y: 0, front: false, dist: 0 })), speed: 0, motion: 0 };
+  const frame: SceneFrame = { t: 0, anchors: anchors.map(({ id }) => ({ id, x: 0, y: 0, front: false, dist: 0 })), speed: 0, motion: 0, fx: 0 };
   const lastPos = new THREE.Vector3();
   let lastActive = 0;
   const active: Partial<Record<ModuleId, number>> = {};
@@ -153,6 +189,7 @@ export function createOrbitalScene(
   let fast = 0;
   const pointer = new THREE.Vector2();
   const tmp = new THREE.Vector3();
+  let globeSpin = 0;   // rotation de la planète sur elle-même
   let freeLook: number[] | null = null; // développement : caméra posée à la main (captures)
 
   const resize = () => {
@@ -182,7 +219,14 @@ export function createOrbitalScene(
 
     current += (target - current) * (1 - Math.exp(-dt * 3.2));
     if (Math.abs(target - current) < 1e-6) current = target;
-    controller.apply(camera, current, dt, pointer, time, ambient, width, height);
+    // effets de la station : éteints au plan d'ouverture (l'image du globe du hero) et à la fin (l'étoile du parcours)
+    const { fx, call, beacon } = stationFxAt(opts.timeline, current);
+    controller.apply(camera, current, dt, pointer, time, ambient, width, height, fx);
+    bloom.strength = BLOOM * fx;
+    bloom.enabled = fx > 0.001;   // éteint (plan d'ouverture, fin de la visite) : ses passes de flou ne tournent pas
+    grade.uniforms.uFx.value = fx;
+    output.uniforms.uFx.value = fx;
+    frame.fx = fx;
     if (freeLook) {
       camera.clearViewOffset();
       camera.position.set(freeLook[0], freeLook[1], freeLook[2]);
@@ -202,7 +246,13 @@ export function createOrbitalScene(
       dwell[m.id] = dwellAt(st, current);
     }
     station.update(time, dt, active, dwell, ambient);
-    env.update(camera, time);
+    const ant = antennaAt(opts.timeline, current);
+    station.antenna(ant.grow, ant.aim, ant.signal, time);
+    // la planète tourne comme le globe du hero (même angle tant qu'il est affiché : fondu enchaîné), puis continue
+    // toute seule, un peu plus vite quand on avance dans la visite
+    if (performance.now() - planetState.spinAt < 250) globeSpin = planetState.spin;
+    else if (ambient) globeSpin += dt * 0.025;
+    env.update(camera, time, globeSpin + current * 1.2, fx, call, beacon);
 
     // Ombres recalculées 10 fois par seconde environ : l'anneau et les portes bougent lentement
     if (renderer.shadowMap.enabled && (frames % 6 === 0 || frames < 3)) renderer.shadowMap.needsUpdate = true;
@@ -317,8 +367,11 @@ export function createOrbitalScene(
     },
     setPointer(x, y) { pointer.set(x, y); },
     setAmbient(on) { ambient = on; },
+    setLight() { /* thème clair retiré */ },
     setVisible(on) {
-      if (on && !visible) last = performance.now();
+      // de retour à l'écran (après un saut de page, par exemple) : la caméra se place directement où le défilement
+      // l'attend, au lieu de rattraper tout le trajet en accéléré
+      if (on && !visible) { last = performance.now(); current = target; }
       visible = on;
     },
     dispose() {
@@ -331,7 +384,7 @@ export function createOrbitalScene(
       composer.passes.forEach((p) => p.dispose());
       composer.dispose();
       renderer.dispose();
-      // Libère le contexte tout de suite (le site en ouvre déjà plusieurs : planète, ruban, DeLorean)
+      // Libère le contexte tout de suite (le site en ouvre déjà plusieurs : planète, mains, buste)
       renderer.forceContextLoss();
     },
   };

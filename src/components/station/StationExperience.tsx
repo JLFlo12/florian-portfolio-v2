@@ -3,15 +3,18 @@ import { useTranslation } from 'react-i18next';
 import { ArrowDown } from 'lucide-react';
 import { TOOLS, type Tool } from '@/data/tools';
 import { ScrollTrigger, hasFinePointer } from '@/lib/motion';
+import { fadeJump } from '@/lib/fadeJump';
 import { useLenis } from '@/components/fx/SmoothScroll';
+import { onReady } from '@/lib/ready';
 import type { OrbitalScene, SceneFrame } from '@/components/three/station/OrbitalScene';
 import type { Quality } from '@/components/three/station/kit';
-import CategoryNavigation from './CategoryNavigation';
-import ExplorationProgress from './ExplorationProgress';
-import HolographicInterface, { ToolDisplay, type Logos } from './HolographicInterface';
+import ModulePanel, { type Logos } from './ModulePanel';
 import { moduleOfCategory, type ModuleId } from './layout';
 import { createStationAudio, type StationAudio } from './stationAudio';
-import { STATION_MODULES, buildTimeline, focusAt, isCompactStation, presenceAt, stationHeight, stopIndexAt, type StationModule } from './scrollTimeline';
+import { STATION_MODULES, buildTimeline, focusAt, isCompactStation, presenceAt, stationFxAt, stationHeight, stopIndexAt, type StationModule } from './scrollTimeline';
+import { GiantText, revealLetters } from '@/components/fx/GiantText';
+import { useTheme } from '@/contexts/ThemeContext';
+import { gpuTier } from '@/components/three/webgl';
 
 /* ───────────────────────────────────────────────────────────────
    Section Outils : visite d'une station spatiale en 3D, pilotée par le défilement.
@@ -42,7 +45,7 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
   const lenisRef = useRef(lenis);
   lenisRef.current = lenis;
   const [compact] = useState(isCompactStation);
-  const [quality] = useState<Quality>(() => (compact || !window.matchMedia('(pointer: fine)').matches || (navigator.hardwareConcurrency ?? 8) <= 4 ? 'low' : 'high'));
+  const [quality] = useState<Quality>(() => (compact || !window.matchMedia('(pointer: fine)').matches || gpuTier() === 'low' ? 'low' : 'high'));
   const timeline = useMemo(() => buildTimeline(compact), [compact]);
   const { stops } = timeline;
   const stopIndexOf = useMemo(() => new Map(stops.map((s, i) => [s.id, i])), [stops]);
@@ -51,20 +54,27 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
   const stage = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const scene = useRef<OrbitalScene | null>(null);
+  const { theme } = useTheme();
+  // thème clair : la scène passe sur papier (fondu)
+  useEffect(() => { scene.current?.setLight(theme !== 'dark'); }, [theme]);
   const trigger = useRef<ScrollTrigger | null>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const leader = useRef<SVGPolylineElement>(null);
-  const leaderDot = useRef<SVGCircleElement>(null);
   const intro = useRef<HTMLDivElement>(null);
+  const introTitle = useRef<HTMLHeadingElement>(null);
+  const veil = useRef<HTMLDivElement>(null);
   const summary = useRef<HTMLDivElement>(null);
   const labels = useRef<HTMLDivElement>(null);
   const bar = useRef<HTMLSpanElement>(null);
   const hint = useRef<HTMLDivElement>(null);
   const hud = useRef<HTMLDivElement>(null);
+  const cats = useRef<HTMLDivElement>(null);
 
   const [status, setStatus] = useState<'idle' | 'loading' | 'ready'>('idle');
   const readyRef = useRef(false);
   const [stopIndex, setStopIndex] = useState(0);
+  // récapitulatif de fin de visite : le module dont on voit les outils
+  const summaryMods = useMemo(() => STATION_MODULES.filter((m) => m.tools.length), []);
+  const [summaryOn, setSummaryOn] = useState(0);
   const [scrollFocus, setScrollFocus] = useState(0);
   const [manual, setManual] = useState<number | null>(null);
   const [ambient, setAmbient] = useState(true);
@@ -72,15 +82,16 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
   const stopRef = useRef(0);
   const focusRef = useRef(0);
   // Mesures de mise en page gardées en cache (relues au changement d'étape, au redimensionnement, ou toutes les 30 images)
-  const layout = useRef<{ host: DOMRect | null; rect: DOMRect | null; half: number; age: number }>({ host: null, rect: null, half: 0, age: 99 });
+  const layout = useRef<{ half: number; age: number }>({ half: 0, age: 99 });
   const audio = useRef<StationAudio | null>(null);
 
-  // Vrais logos (tracés Simple Icons, chargés à part)
+  // Vrais logos des outils (tracés Simple Icons, chargés à part) : on reconnaît chaque outil d'un coup d'œil
   useEffect(() => {
     let alive = true;
     import('@/data/toolLogos').then((m) => { if (alive) setLogos(m.LOGOS); }).catch(() => { /* icônes du site */ });
     return () => { alive = false; };
   }, []);
+
 
   const stop = stops[stopIndex];
   const mod: StationModule | null = moduleOf(stop.id);
@@ -90,12 +101,10 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
   const paint = useCallback((tt: number, frame: SceneFrame | null) => {
     const L = layout.current;
     if (++L.age > 30) {
-      L.host = stage.current?.getBoundingClientRect() ?? null;
-      L.rect = panel.current?.getBoundingClientRect() ?? null;
       L.half = (labels.current?.clientWidth ?? 0) * 0.5;
       L.age = 0;
     }
-    const { host, rect, half } = L;
+    const { half } = L;
     const idx = stopIndexAt(stops, tt);
     const st = stops[idx];
     if (idx !== stopRef.current) { stopRef.current = idx; setStopIndex(idx); setManual(null); L.age = 26; }
@@ -108,6 +117,11 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
     const approach = stops[0];
     const overview = stops[stopIndexOf.get('overview')!];
     const final = stops[stops.length - 1];
+    // voile et étalonnage : absents tant que la caméra tient le plan d'ouverture (l'image du globe du hero) et à la fin
+    if (veil.current) veil.current.style.opacity = stationFxAt(timeline, tt).fx.toFixed(3);
+    // « MES OUTILS » : les lettres montent pendant le fondu depuis le hero, et repartent quand la caméra s'approche
+    const { hold } = timeline.marks;
+    revealLetters(introTitle.current, smooth(0, hold * 0.28, tt), smooth(approach.leave * 0.42, approach.leave * 0.66, tt), 0.28);
     if (intro.current) {
       const k = 1 - smooth(approach.leave * 0.55, approach.leave, tt);
       intro.current.style.opacity = k.toFixed(3);
@@ -116,8 +130,16 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
     }
     if (hint.current) hint.current.style.opacity = (1 - smooth(0.004, 0.03, tt)).toFixed(3);
     if (bar.current) bar.current.style.transform = `scaleX(${tt.toFixed(4)})`;
-    if (hud.current) hud.current.style.opacity = smooth(0.01, 0.05, tt).toFixed(3);
-    const pf = presenceAt(final, tt);
+    // l'interface de la visite s'efface quand la caméra quitte la station pour le ciel (fin de la visite)
+    if (hud.current) hud.current.style.opacity = (smooth(0.01, 0.05, tt) * (1 - smooth(final.leave, final.leave + (1 - final.leave) * 0.3, tt))).toFixed(3);
+    // les filtres aussi : à la fin, il ne reste que l'étoile du parcours dans le ciel
+    if (cats.current) {
+      const k = 1 - smooth(final.leave, final.leave + (1 - final.leave) * 0.25, tt);
+      cats.current.style.opacity = k.toFixed(3);
+      cats.current.style.visibility = k < 0.01 ? 'hidden' : '';
+    }
+    // le récapitulatif s'efface dès que la caméra quitte la vue finale pour le ciel (le départ est long : 14 % de lui)
+    const pf = presenceAt(final, tt) * (1 - smooth(final.leave, final.leave + (1 - final.leave) * 0.14, tt));
     if (summary.current) {
       summary.current.style.setProperty('--p', pf.toFixed(3));
       summary.current.style.visibility = pf < 0.01 ? 'hidden' : '';
@@ -140,34 +162,12 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
         });
       }
     }
-    // Panneau holographique et sa ligne jusqu'à l'émetteur du module
+    // Texte du module visité (la caméra cadre le module juste à côté : pas de ligne entre eux)
     if (panel.current) {
       panel.current.style.setProperty('--p', p.toFixed(3));
       panel.current.style.visibility = p < 0.01 ? 'hidden' : '';
     }
-    if (leader.current && leaderDot.current) {
-      const a = frame && m ? frame.anchors.find((x) => x.id === m.id) : null;
-      if (a && a.front && rect && host && p > 0.01) {
-        const vertical = host.width < 768;
-        const px = vertical ? rect.left - host.left + rect.width * 0.5 : rect.left - host.left;
-        const py = vertical ? rect.top - host.top : rect.top - host.top + 46;
-        const ax = a.x;
-        const ay = a.y;
-        // Coude à 45° : la ligne part de l'émetteur, monte en biais puis rejoint le panneau
-        const ex = vertical ? ax + (px - ax) * 0.35 : ax + (px - ax) * 0.45;
-        const ey = vertical ? ay + (py - ay) * 0.6 : py;
-        leader.current.setAttribute('points', `${ax.toFixed(1)},${ay.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)} ${px.toFixed(1)},${py.toFixed(1)}`);
-        leader.current.style.opacity = p.toFixed(3);
-        leader.current.style.strokeDashoffset = ((1 - p) * 600).toFixed(1);
-        leaderDot.current.setAttribute('cx', ax.toFixed(1));
-        leaderDot.current.setAttribute('cy', ay.toFixed(1));
-        leaderDot.current.style.opacity = p.toFixed(3);
-      } else {
-        leader.current.style.opacity = '0';
-        leaderDot.current.style.opacity = '0';
-      }
-    }
-  }, [stops, stopIndexOf]);
+  }, [stops, stopIndexOf, timeline]);
 
   // Défilement → progression (la scène lisse elle-même ; sans scène, l'interface suit le défilement)
   useLayoutEffect(() => {
@@ -180,6 +180,13 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
       onUpdate: (self) => {
         scene.current?.setProgress(self.progress);
         if (!readyRef.current) paint(self.progress, null);
+        // fin de la visite : la station s'efface sous la section du parcours (CreationSection), qui la recouvre déjà
+        // (10 % d'écran, voir .creation--moving ; même étoile au même endroit)
+        if (stage.current) {
+          const left = (self.end - self.start) * (1 - self.progress) / (window.innerHeight * 0.1);
+          const k = Math.min(1, Math.max(0, left));
+          stage.current.style.opacity = (k * k * (3 - 2 * k)).toFixed(3);
+        }
       },
     });
     trigger.current = st;
@@ -189,13 +196,29 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
     return () => { cancelAnimationFrame(raf); st.kill(); trigger.current = null; };
   }, [paint]);
 
-  // Chargement de la scène à l'approche de la section (1,5 écran avant)
+  // Chargement de la scène à l'approche de la section (1,5 écran avant), ou plus tôt, en tâche de fond,
+  // 2,5 s après l'ouverture du site (après l'intro du héros) : la construction de la station (textures générées,
+  // compilation des shaders) se fait alors pendant que l'on regarde le héros, pas pendant la plongée vers les outils
   useEffect(() => {
     const el = section.current;
     if (!el || status !== 'idle') return;
     const io = new IntersectionObserver(([e]) => { if (e.isIntersecting) setStatus('loading'); }, { rootMargin: '150% 0px 150% 0px' });
     io.observe(el);
-    return () => io.disconnect();
+    let timer = 0;
+    let idle = 0;
+    const off = onReady(() => {
+      timer = window.setTimeout(() => {
+        const go = () => setStatus((s) => (s === 'idle' ? 'loading' : s));
+        if ('requestIdleCallback' in window) idle = window.requestIdleCallback(go, { timeout: 2500 });
+        else go();
+      }, 2500);
+    });
+    return () => {
+      io.disconnect();
+      off();
+      clearTimeout(timer);
+      if (idle && 'cancelIdleCallback' in window) window.cancelIdleCallback(idle);
+    };
   }, [status]);
 
   useEffect(() => {
@@ -212,6 +235,7 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
         onLost,
       });
       handle.setProgress(trigger.current?.progress ?? 0, true);
+      handle.setLight(!document.documentElement.classList.contains('dark'));
       scene.current = handle;
     }).catch(() => onLost());
     return () => {
@@ -268,15 +292,12 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
     const s = stops[Math.max(0, Math.min(stops.length - 1, i))];
     scrollToProgress(s.id === 'approach' ? 0 : s.arrive + (s.leave - s.arrive) * 0.03);
   }, [stops, scrollToProgress]);
-  const onCategory = useCallback((cat: string) => {
-    const id: string = cat === 'all' ? 'final' : moduleOfCategory(cat);
-    goTo(stopIndexOf.get(id as ModuleId) ?? stops.length - 1);
-  }, [goTo, stopIndexOf, stops.length]);
+  // Passer la visite : fondu au noir, saut direct après la station, la caméra posée sur la vue finale
+  // (avant : un défilement de 1,2 s qui faisait traverser toute la station à la caméra, en saccadant)
   const skip = () => {
     const st = trigger.current;
     if (!st) return;
-    const l = lenisRef.current;
-    if (l) l.scrollTo(st.end + 2, { duration: 1.2 }); else window.scrollTo({ top: st.end + 2 });
+    fadeJump(st.end + 2, lenisRef.current, { hold: 0.25, onJump: () => scene.current?.setProgress(1, true) });
   };
 
   const stopLabel = (i: number) => {
@@ -285,7 +306,6 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
     if (m) return t(`home.station.modules.${m.id}`);
     return t(`home.station.${s.id}`);
   };
-  const activeCats = stop.id === 'final' ? ['all'] : mod ? mod.categories : [];
 
   return (
     <section
@@ -296,17 +316,11 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
     >
       <div ref={stage} className={`station__stage ${ambient ? '' : 'is-paused'}`}>
         <canvas ref={canvas} className={`station__canvas ${status === 'ready' ? 'is-ready' : ''}`} aria-hidden="true" />
-        <div className="station__veil" aria-hidden="true" />
+        <div ref={veil} className="station__veil" aria-hidden="true" style={{ opacity: 0 }} />
 
         {/* 01 — Titre de l'approche */}
         <div ref={intro} className="station-intro">
-          <p className="eyebrow justify-center">
-            <span className="eyebrow__index">01</span>
-            <span className="eyebrow__rule" aria-hidden="true" />
-            <span className="eyebrow__label">tools</span>
-          </p>
-          <h2 className="station-intro__title">{t('home.station.title')}</h2>
-          <p className="station-intro__sub">{t('home.station.subtitle', { count: TOOLS.length })}</p>
+          <GiantText as="h2" ref={introTitle} className="station-intro__title" text={t('home.station.title')} />
           {status !== 'ready' && <p className="station-intro__loading">{t('home.station.loading')}</p>}
         </div>
 
@@ -315,25 +329,19 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
           {STATION_MODULES.map((m) => (
             <span key={m.id} className="station-label">
               <i />
-              <span className="station-label__name">{t(`home.station.modules.${m.id}`)}</span>
+              {/* téléphone : le nom court (Sécurité, Réseau…), les noms longs s'y chevauchent */}
+              <span className="station-label__name">{t(compact ? `home.station.short.${m.id}` : `home.station.modules.${m.id}`)}</span>
               <span className="station-label__count">{m.tools.length}</span>
             </span>
           ))}
         </div>
 
-        {/* Ligne du panneau holographique vers l'émetteur du module */}
-        <svg className="station-leader" aria-hidden="true">
-          <polyline ref={leader} />
-          <circle ref={leaderDot} r="4" />
-        </svg>
-
-        {/* 03 à 11 — Panneau holographique du module visité */}
+        {/* 03 à 11 — Le texte du module visité (du texte, pas de cadre : comme la liste des projets) */}
         <div className="station-panel-slot">
           {mod && (
-            <HolographicInterface
+            <ModulePanel
               ref={panel}
               module={mod}
-              index={stopIndex + 1}
               focus={Math.min(focus, mod.tools.length - 1)}
               logos={logos}
               onFocus={setManual}
@@ -342,31 +350,34 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
           )}
         </div>
 
-        {/* 12 — Récapitulatif final */}
+        {/* 12 — Récapitulatif final, épuré : les modules en un mot sur une ligne ; dessous, les seuls outils du module
+            choisi (survol, clic ou clavier). Chaque outil ouvre sa fiche. */}
         <div ref={summary} className="station-summary">
           <p className="station-summary__title">{t('home.station.summary', { count: TOOLS.length })}</p>
-          <div className="station-summary__grid">
-            {STATION_MODULES.filter((m) => m.tools.length).map((m, k) => (
-              <div key={m.id} className="station-summary__module" style={{ '--i': k } as React.CSSProperties}>
-                <p className="station-summary__name">{t(`home.station.modules.${m.id}`)}</p>
-                <ul>
-                  {m.tools.map((tool) => (
-                    <li key={tool.name}>
-                      <button type="button" onClick={() => onOpen(tool)} className="station-summary__tool" title={tool.name}>
-                        <ToolDisplay tool={tool} logos={logos} size="h-4 w-4" />
-                        <span>{tool.name}</span>
-                      </button>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+          <div className="station-summary__mods">
+            {summaryMods.map((m, k) => (
+              <button
+                key={m.id}
+                type="button"
+                aria-pressed={k === summaryOn}
+                className={`station-summary__mod${k === summaryOn ? ' is-on' : ''}`}
+                style={{ '--i': k } as React.CSSProperties}
+                onPointerEnter={(e) => { if (e.pointerType === 'mouse') setSummaryOn(k); }}
+                onFocus={() => setSummaryOn(k)}
+                onClick={() => setSummaryOn(k)}
+              >
+                {t(`home.station.short.${m.id}`)}
+              </button>
             ))}
           </div>
-          <p className="station-summary__hint">{t('home.station.hint')}</p>
+          <ul key={summaryMods[summaryOn]?.id} className="station-summary__tools" aria-label={t(`home.station.modules.${summaryMods[summaryOn]?.id}`)}>
+            {summaryMods[summaryOn]?.tools.map((tool) => (
+              <li key={tool.name}>
+                <button type="button" onClick={() => onOpen(tool)} className="station-summary__tool">{tool.name}</button>
+              </li>
+            ))}
+          </ul>
         </div>
-
-        {/* Filtres de catégories : emmènent la caméra au module */}
-        <CategoryNavigation active={activeCats} onSelect={onCategory} className="station-cats" />
 
         {/* Défile pour explorer */}
         <div ref={hint} className="station-hint" aria-hidden="true">
@@ -375,17 +386,6 @@ const StationExperience = ({ onOpen, onLost }: Props) => {
         </div>
 
         <div ref={hud} className="station-hud-wrap">
-          <ExplorationProgress
-            ref={bar}
-            stops={stops}
-            current={stopIndex}
-            label={stopLabel(stopIndex)}
-            ambient={ambient}
-            onStep={(dir) => goTo(stopIndex + dir)}
-            onGo={goTo}
-            onToggleAmbient={() => setAmbient((a) => !a)}
-            stopLabel={stopLabel}
-          />
           <button type="button" className="station-skip" onClick={skip}>{t('home.station.skip')}</button>
         </div>
 

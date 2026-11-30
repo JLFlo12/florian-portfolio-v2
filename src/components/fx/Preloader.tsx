@@ -1,152 +1,179 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { useTranslation } from 'react-i18next';
-import { gsap } from '@/lib/motion';
+import { useEffect, useRef } from 'react';
+import { gsap, EASE } from '@/lib/motion';
 import { markReady } from '@/lib/ready';
-import { afterLoader, waitIntro } from '@/lib/intro';
-import { GLYPHS, TAU, random, type Pt } from '@/lib/handwriting';
+import { bootRows, startBoot, type Gate } from '@/lib/boot';
+import { armBootGuard, pcDone, pcWanted } from '@/lib/pcIntro';
 
-/* Écran de chargement : un croquis de la planète (trait de la couleur du texte, point orange
-   sur La Réunion) et le mot « chargement » écrit à la main. Le dessin se trace, puis son trait
-   « bout » : trois versions légèrement différentes se succèdent, comme une animation faite à la main.
-   Quand la page est prête (polices chargées, durée minimale écoulée), le mot s'efface et l'écran
-   s'ouvre en cercle depuis le centre de la planète. Plus court pendant la même session. */
+/* ───────────────────────────────────────────────────────────────
+   Écran de chargement : un démarrage façon BIOS sur un vieil écran cathodique, en orange (lib/boot.ts, lib/crt.ts).
+   Les lignes défilent vite ; deux d'entre elles suivent le vrai chargement (les polices, puis les images de l'intro
+   quand elle doit jouer) : leur « OK » n'arrive que quand c'est prêt. Puis « SYSTEM READY », et l'écran s'éteint
+   comme un vieux téléviseur (une ligne, un point) sur le site, ou sur l'intro et son « Cliquez pour commencer ».
+   Environ 4 s comme un vieux PC qui démarre (Échap, clic : accélérer) ; très court aux chargements suivants.
+   L'écran est dessiné dans un worker (lib/bootWorker.ts) : il reste fluide pendant que le site démarre. À défaut,
+   dans la page ; et sans WebGL, le texte seul, avec des lignes de balayage en CSS.
+   À la première ouverture de l'accueil, le vieux PC (fx/PcIntro) passe d'abord : le démarrage attend qu'on soit
+   entré dans son écran (pcDone), puis joue en plein écran.
+   ─────────────────────────────────────────────────────────────── */
 
-type Stroke = { pts: Pt[]; delay: number; dur: number; word?: boolean };
+/** Lance le démarrage dans `el` ; renvoie de quoi l'arrêter. `finished` : l'écran a disparu. */
+function begin(root: HTMLElement, el: HTMLDivElement, finished: () => void) {
+  let quick = false;
+  try { quick = sessionStorage.getItem('florian-boot') === '1'; sessionStorage.setItem('florian-boot', '1'); } catch { /* stockage indisponible */ }
+  const rows = bootRows();
+  const touch = window.matchMedia('(pointer: coarse)').matches;
+  const hint = touch ? 'TAP TO SKIP' : 'PRESS ESC TO SKIP';
+  // première visite de la session : l'écran attend un clic à « SYSTEM READY » (les suivantes s'ouvrent seules)
+  const waitTap = !quick;
+  const fr = (document.documentElement.lang || navigator.language || 'fr').toLowerCase().startsWith('fr');
+  const prompt = fr ? (touch ? 'TOUCHEZ POUR CONTINUER' : 'CLIQUEZ POUR CONTINUER') : (touch ? 'TAP TO CONTINUE' : 'CLICK TO CONTINUE');
+  const size = () => ({ width: window.innerWidth, height: window.innerHeight, dpr: Math.min(window.devicePixelRatio || 1, 1.5) });
+  let flat = false;
+  let ended = false;
+  let collapse: gsap.core.Timeline | undefined;
 
-const C: Pt = [80, 46]; // centre de la planète (unités du viewBox 160 × 108)
-const R = 25;           // rayon de la planète
+  // un canvas neuf à chaque montage (un canvas confié à un worker ne peut plus servir dans la page)
+  let canvas = document.createElement('canvas');
+  canvas.className = 'crt__screen';
+  el.appendChild(canvas);
 
-/* Une version du croquis : même dessin, trait qui bouge un peu selon la graine */
-const drawFrame = (seed: number, word: string) => {
-  const rnd = random(seed);
-  const jit = (amp: number) => (rnd() - 0.5) * 2 * amp;
-  const strokes: Stroke[] = [];
-
-  // Planète : cercle légèrement irrégulier, dont la fin du trait déborde comme sur un vrai croquis
-  const p1 = rnd() * TAU, p2 = rnd() * TAU, a0 = -2.1 + jit(0.1);
-  strokes.push({ delay: 0, dur: 0.65, pts: Array.from({ length: 49 }, (_, i): Pt => {
-    const a = a0 + ((TAU + 0.4) * i) / 48;
-    const r = R + 0.7 * Math.sin(2 * a + p1) + 0.45 * Math.sin(3 * a + p2) + Math.max(0, i - 44) * 0.35;
-    return [C[0] + r * Math.cos(a), C[1] + r * Math.sin(a)];
-  }) });
-
-  // Anneau incliné : l'avant passe devant la planète, l'arrière n'est visible qu'en dehors d'elle
-  const tilt = -0.244 + jit(0.015), rx = 52 + jit(0.5), ry = 12.5 + jit(0.3);
-  const ringPt = (t: number): Pt => {
-    const x = rx * Math.cos(t), y = ry * Math.sin(t);
-    return [C[0] + x * Math.cos(tilt) - y * Math.sin(tilt), C[1] + 1.5 + x * Math.sin(tilt) + y * Math.cos(tilt)];
+  const onFirst = (crt: boolean) => { flat = !crt; el.classList.add('is-on'); if (flat) el.classList.add('is-flat'); };
+  const onOff = () => {
+    if (ended) return;
+    el.classList.add('is-off');
+    markReady();   // le site démarre derrière l'écran qui s'éteint
+    // sans écran cathodique : l'extinction est faite ici (ligne, puis point)
+    if (flat) collapse = gsap.timeline()
+      .to(canvas, { scaleY: 0.004, duration: 0.2, ease: EASE.in })
+      .to(canvas, { scaleX: 0, opacity: 0, duration: 0.18, ease: EASE.in });
   };
-  strokes.push({ delay: 0.35, dur: 0.5, pts: Array.from({ length: 41 }, (_, i) => ringPt(-0.12 + ((Math.PI + 0.24) * i) / 40)) });
-  const back: Pt[][] = [[]];
-  for (let i = 0; i <= 40; i++) {
-    const p = ringPt(Math.PI + (Math.PI * i) / 40);
-    if (Math.hypot(p[0] - C[0], p[1] - C[1]) > R + 2) back[back.length - 1].push(p);
-    else if (back[back.length - 1].length) back.push([]);
+  const onDone = () => {
+    if (ended) return;
+    ended = true;
+    root.classList.remove('is-loading');
+    worker?.terminate();
+    finished();
+  };
+
+  /* ——— Dans un worker si possible, sinon dans la page ——— */
+  let worker: Worker | null = null;
+  let local: ReturnType<typeof startBoot> | null = null;
+  const startLocal = () => {
+    local = startBoot(canvas, {
+      rows, quick, hint, waitTap, prompt, ...size(),
+      now: () => performance.now(),
+      raf: (cb) => requestAnimationFrame(cb),
+      onFirstFrame: () => onFirst(!!local?.crt),
+      onOff, onDone,
+    });
+  };
+  if ('transferControlToOffscreen' in canvas && typeof Worker !== 'undefined') {
+    try {
+      const offscreen = canvas.transferControlToOffscreen();
+      worker = new Worker(new URL('../../lib/bootWorker.ts', import.meta.url), { type: 'module' });
+      worker.onmessage = (event: MessageEvent<{ type: string; crt?: boolean }>) => {
+        const { type, crt } = event.data;
+        if (type === 'first') onFirst(!!crt);
+        else if (type === 'off') onOff();
+        else if (type === 'done') onDone();
+      };
+      // le worker n'a pas pu démarrer : on recommence dans la page, sur un canvas neuf
+      worker.onerror = () => {
+        worker?.terminate();
+        worker = null;
+        const fresh = document.createElement('canvas');
+        fresh.className = 'crt__screen';
+        canvas.replaceWith(fresh);
+        canvas = fresh;
+        startLocal();
+      };
+      worker.postMessage({ type: 'init', canvas: offscreen, rows, quick, hint, waitTap, prompt, ...size(), font: '/fonts/departure-mono.woff2' }, [offscreen]);
+    } catch {
+      worker = null;
+    }
   }
-  back.filter((s) => s.length > 1).forEach((pts) => strokes.push({ delay: 0.55, dur: 0.3, pts }));
+  if (!worker) startLocal();
 
-  // Hachures d'ombre, côté droit
-  [-1.15, -0.8, -0.45, -0.1].forEach((a, k) => {
-    const b: Pt = [C[0] + 17 * Math.cos(a) + jit(0.4), C[1] + 17 * Math.sin(a) + jit(0.4)];
-    const h = [3, 4, 4, 3][k];
-    strokes.push({ delay: 0.7 + k * 0.05, dur: 0.15, pts: [[b[0] - 0.5 * h, b[1] + 0.87 * h], [b[0] + 0.5 * h + jit(0.3), b[1] - 0.87 * h + jit(0.3)]] });
-  });
+  /* ——— Étapes suivies : leur « OK » attend la fin réelle ——— */
+  const send = (gate: Gate) => { if (worker) worker.postMessage({ type: 'resolve', gate }); else local?.resolve(gate); };
+  const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+  Promise.race([document.fonts ? document.fonts.ready : Promise.resolve(), wait(2500)]).then(() => send('fonts'));
 
-  // Deux petites étoiles et un point
-  ([[24, 20, 3.2], [142, 74, 2.6]] as const).forEach(([x, y, s]) => {
-    strokes.push({ delay: 0.8, dur: 0.15, pts: [[x - s + jit(0.3), y + jit(0.3)], [x + s + jit(0.3), y + jit(0.3)]] });
-    strokes.push({ delay: 0.85, dur: 0.15, pts: [[x + jit(0.3), y - s + jit(0.3)], [x + jit(0.3), y + s + jit(0.3)]] });
-  });
-  strokes.push({ delay: 0.9, dur: 0.1, pts: [[138, 14], [138.2, 14.1]] });
+  // toucher (clic, Échap, Entrée, Espace) : accélère le déroulé, puis, à « SYSTEM READY », ouvre le site
+  const tap = () => { if (worker) worker.postMessage({ type: 'tap' }); else local?.tap(); };
+  const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') tap(); };
+  window.addEventListener('keydown', onKey);
+  el.addEventListener('pointerdown', tap);
 
-  // Mot écrit à la main : chaque lettre penche et décolle un peu de la ligne (toujours de la même façon)
-  const shape = random(7);
-  const S = 10.5 / 14;
-  const GAP = 3.6;
-  const letters = [...word].map((ch) => GLYPHS[ch]).filter(Boolean);
-  let x = C[0] - (letters.reduce((w, [gw]) => w + gw + GAP, -GAP) * S) / 2;
-  letters.forEach(([gw, glyph], i) => {
-    const rot = (shape() - 0.5) * 0.16;
-    const cx = x + (gw * S) / 2, cy = 92 + 7 * S + (shape() - 0.5) * 2.2;
-    glyph.forEach((g) => strokes.push({ word: true, delay: 0.45 + i * 0.06, dur: 0.28, pts: g.map(([px, py]): Pt => {
-      const lx = (px - gw / 2) * S + jit(0.3), ly = (py - 7) * S + jit(0.3);
-      return [cx + lx * Math.cos(rot) - ly * Math.sin(rot), cy + lx * Math.sin(rot) + ly * Math.cos(rot)];
-    }) }));
-    x += (gw + GAP) * S;
-  });
+  const resize = () => { if (worker) worker.postMessage({ type: 'resize', ...size() }); else local?.resize(size().width, size().height, size().dpr); };
+  window.addEventListener('resize', resize);
 
-  return { strokes, dot: [68.5 + jit(0.3), 40 + jit(0.3)] as Pt };
-};
-
-const toPath = (pts: Pt[]) => `M${pts.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join('L')}`;
+  return () => {
+    window.removeEventListener('resize', resize);
+    window.removeEventListener('keydown', onKey);
+    el.removeEventListener('pointerdown', tap);
+    collapse?.kill();
+    worker?.terminate();
+    local?.stop();
+    canvas.remove();
+  };
+}
 
 const Preloader = () => {
   const ref = useRef<HTMLDivElement>(null);
-  const { i18n } = useTranslation();
-  const word = i18n.language?.startsWith('en') ? 'LOADING' : 'CHARGEMENT';
-  const frames = useMemo(() => [11, 23, 37].map((seed) => drawFrame(seed, word)), [word]);
 
   useEffect(() => {
     const root = document.documentElement;
     const el = ref.current;
     if (!el || !root.classList.contains('is-loading')) { markReady(); return; }
 
-    let quick = false;
-    try { quick = sessionStorage.getItem('florian-boot') === '1'; sessionStorage.setItem('florian-boot', '1'); } catch { /* stockage indisponible */ }
-    if (quick) el.classList.add('is-quick');
+    // tant que l'écran de chargement est là, la page dessous ne défile pas : un geste commencé pour entrer dans le
+    // vieux PC (l'élan d'un pavé tactile, un glissé de trop) la ferait descendre derrière le démarrage. Le PC garde ses
+    // propres gestes. Les écouteurs (non passifs) s'en vont dès que le chargement est fini.
+    const loading = () => root.classList.contains('is-loading');
+    const release = () => {
+      window.removeEventListener('wheel', hold, true);
+      window.removeEventListener('touchmove', hold, true);
+      window.removeEventListener('keydown', holdKeys, true);
+    };
+    function hold(e: Event) {
+      if (!loading()) { release(); return; }
+      if ((e.target as Element | null)?.closest?.('.pc-intro')) return;
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();   // ni Lenis (sur la fenêtre), ni la page
+    }
+    function holdKeys(e: KeyboardEvent) {
+      if (!loading()) { release(); return; }
+      if (['ArrowDown', 'ArrowUp', 'PageDown', 'PageUp', 'Home', 'End', ' '].includes(e.key)) e.preventDefault();
+    }
+    window.addEventListener('wheel', hold, { capture: true, passive: false });
+    window.addEventListener('touchmove', hold, { capture: true, passive: false });
+    window.addEventListener('keydown', holdKeys, true);
 
-    let tl: gsap.core.Timeline | undefined;
+    let stop: (() => void) | null = null;
     let cancelled = false;
-    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
-    const fonts = document.fonts ? document.fonts.ready : Promise.resolve();
+    if (pcWanted()) {
+      // le vieux PC d'abord ; le garde-fou de 15 s repart avec le démarrage (il était suspendu pendant le PC)
+      void pcDone().then(() => {
+        if (cancelled) return;
+        root.classList.add('is-loading');
+        armBootGuard();
+        stop = begin(root, el, release);
+      });
+    } else {
+      stop = begin(root, el, release);
+    }
 
-    // waitIntro : à la première arrivée sur l'accueil, on attend aussi les modèles de l'intro (temps limité)
-    Promise.all([wait(quick ? 350 : 1600), Promise.race([fonts, wait(2500)]), waitIntro(3800)]).then(() => {
-      if (cancelled) return;
-      const ring = el.querySelector('.loader__ring');
-      // Le cercle s'ouvre depuis le centre de la planète dessinée
-      const planet = el.querySelector('[data-planet]')!.getBoundingClientRect();
-      const cx = planet.left + planet.width / 2;
-      const cy = planet.top + planet.height / 2;
-      const radius = Math.hypot(Math.max(cx, window.innerWidth - cx), Math.max(cy, window.innerHeight - cy)) + 20;
-      gsap.set(el, { '--hx': `${cx}px`, '--hy': `${cy}px` });
-      tl = gsap.timeline({ defaults: { overwrite: 'auto' } })
-        .to(el.querySelectorAll('[data-word]'), { opacity: 0, y: 4, duration: 0.3, ease: 'power2.in' })
-        .addLabel('open', '-=0.05')
-        .set(ring, { opacity: 1 }, 'open')
-        .to(el, { '--hole': `${radius}px`, duration: 1.1, ease: 'expo.inOut' }, 'open')
-        .to(ring, { opacity: 0, duration: 0.7, ease: 'power1.in' }, 'open+=0.35')
-        .call(afterLoader, [], 'open+=0.3') // le site démarre, ou l'intro prend la main (lib/intro.ts)
-        .call(() => root.classList.remove('is-loading'));
-      if (quick) tl.timeScale(1.4);
-    });
-
-    return () => { cancelled = true; tl?.kill(); root.classList.remove('is-loading'); markReady(); };
+    return () => {
+      cancelled = true;
+      release();
+      stop?.();
+      root.classList.remove('is-loading');
+      markReady();
+    };
   }, []);
 
-  return (
-    <div ref={ref} className="loader" aria-hidden="true">
-      <div className="loader__veil">
-        <svg className="loader__sketch" viewBox="0 0 160 108" fill="none">
-          {frames.map((frame, f) => (
-            <g key={f} className="loader__frame">
-              {[false, true].map((isWord) => (
-                <g key={String(isWord)} data-word={isWord || undefined}>
-                  {frame.strokes.filter((s) => !!s.word === isWord).map((s, i) => (
-                    <path key={i} d={toPath(s.pts)} pathLength={1} style={{ '--d': `${s.delay}s`, '--t': `${s.dur}s` } as React.CSSProperties} />
-                  ))}
-                </g>
-              ))}
-              <circle className="loader__dot" cx={frame.dot[0]} cy={frame.dot[1]} r={2.4} />
-            </g>
-          ))}
-          {/* Repère invisible : centre et taille de la planète, pour ouvrir le cercle depuis elle */}
-          <circle data-planet cx={C[0]} cy={C[1]} r={R} />
-        </svg>
-      </div>
-      <div className="loader__ring" />
-    </div>
-  );
+  return <div ref={ref} className="loader" aria-hidden="true" />;
 };
 
 export default Preloader;

@@ -3,9 +3,8 @@ import { useTranslation } from 'react-i18next';
 import { ArrowUpRight } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import SectionHeading from '@/components/SectionHeading';
-import Manifesto from '@/components/Manifesto';
 import CategoryNavigation from '@/components/station/CategoryNavigation';
-import { ToolDisplay, type Logos } from '@/components/station/HolographicInterface';
+import { ToolDisplay, type Logos } from '@/components/station/ModulePanel';
 import { hasWebGL } from '@/components/three/webgl';
 import { TOOLS, type Tool } from '@/data/tools';
 import { isCompactStation, stationHeight } from '@/components/station/scrollTimeline';
@@ -13,7 +12,7 @@ import { prefersReducedMotion, useReveal } from '@/lib/motion';
 
 /* ───────────────────────────────────────────────────────────────
    Section Outils de l'accueil.
-   - Manifeste (inchangé) ;
+   (le manifeste est lu dans le hero, pendant la mise en orbite de la planète : la station suit sans transition)
    - visite d'une station spatiale en 3D pilotée par le défilement (StationExperience,
      chargée à part) : un module par famille d'outils, panneaux holographiques ;
    - version de secours (animations réduites, pas de WebGL, contexte WebGL perdu) :
@@ -59,20 +58,16 @@ const ToolsSection = () => {
   const targets = useMemo(() => TOOLS.flatMap((tool, i) => (filter === 'all' || tool.category === filter ? [i] : [])), [filter]);
 
   return (
-    <section ref={section} className="section-y relative">
-      {/* Lueur d'arrivée : prolonge le voile orange de la fin de plongée */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 h-[90vh] bg-[radial-gradient(70%_45%_at_50%_42%,hsl(var(--primary)/.12),transparent_70%)] [mask-image:linear-gradient(to_bottom,transparent,#000_35%)]" aria-hidden="true" />
-      <Manifesto />
-
+    <section ref={section} className={station ? 'tools-orbit relative z-[3]' : 'section-y relative'}>
       {station ? (
-        <div className="mt-[clamp(5rem,12vw,9rem)]">
+        <div>
           {/* En attendant le code de la station : un bloc de la même hauteur (la page ne saute pas) */}
           <Suspense fallback={<div className="station-placeholder" style={{ height: stationHeight(isCompactStation()) }} aria-hidden="true" />}>
             <StationExperience onOpen={setSelectedTool} onLost={() => setStation(false)} />
           </Suspense>
         </div>
       ) : (
-        <div className="container-x relative mt-[clamp(6rem,14vw,11rem)]">
+        <div className="container-x relative">
           <SectionHeading index="01" label="tools" title={t('home.toolsTitle')} lede={t('home.toolsHint')} />
           {/* Filtres par catégorie */}
           <div className="mt-12" data-reveal>

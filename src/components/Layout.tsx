@@ -1,27 +1,20 @@
 
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Sun, Moon, Globe, ChevronDown, Gamepad2 } from 'lucide-react';
-import { useTheme } from '@/contexts/ThemeContext';
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import { useTranslation } from 'react-i18next';
 import Logo from '@/components/Logo';
 import Footer from '@/components/Footer';
 import SmoothScroll, { useLenis } from '@/components/fx/SmoothScroll';
 import Preloader from '@/components/fx/Preloader';
-import Intro from '@/components/fx/Intro';
-import TimeTravel from '@/components/fx/TimeTravel';
+import PcIntro from '@/components/fx/PcIntro';
 import LiquidGlass from '@/components/fx/LiquidGlass';
-import SoundToggle from '@/components/SoundToggle';
+import CrtScreen from '@/components/fx/CrtScreen';
+import Vhs from '@/components/fx/Vhs';
+import NavControls from '@/components/NavControls';
 import SpaceControls from '@/components/SpaceControls';
 import { useNavItems } from '@/lib/nav';
-import { consumeTravel } from '@/lib/timeTravel';
-import { gsap, ScrollTrigger, prefersReducedMotion } from '@/lib/motion';
+import { gsap, ScrollTrigger, prefersReducedMotion, EASE } from '@/lib/motion';
+import { gpuTier } from '@/components/three/webgl';
 
 interface LayoutProps {
   children: React.ReactNode;
@@ -29,28 +22,26 @@ interface LayoutProps {
 
 /* ─────────────── Contenu du layout (a besoin du contexte Lenis) ─────────────── */
 const Shell: React.FC<LayoutProps> = ({ children }) => {
-  const { theme, toggleTheme } = useTheme();
   const location = useLocation();
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const lenis = useLenis();
   const [menuOpen, setMenuOpen] = useState(false);
   const [hidden, setHidden] = useState(false);
   const hudBar = useRef<HTMLElement>(null);
   const hudPct = useRef<HTMLSpanElement>(null);
   const curtain = useRef<HTMLDivElement>(null);
+  const page = useRef<HTMLElement>(null);
   const firstRoute = useRef(true);
+
+  // machine modeste (puce graphique intégrée) : les effets plein écran se figent (index.css, html.gpu-low)
+  useLayoutEffect(() => { document.documentElement.classList.toggle('gpu-low', gpuTier() === 'low'); }, []);
 
   const navItems = useNavItems();
 
   const isActive = (path: string) => (path === '/' ? location.pathname === '/' : location.pathname.startsWith(path));
   const currentLabel = navItems.find((i) => isActive(i.path))?.label ?? (location.pathname.startsWith('/games') ? t('nav.games') : location.pathname === '/cv' ? 'CV' : ['/mentions-legales', '/legal'].includes(location.pathname) ? t('ui.legal') : '404');
 
-  const changeLanguage = (lng: string) => {
-    i18n.changeLanguage(lng);
-    document.documentElement.lang = lng;
-  };
-
-  /* Changement de page : retour en haut + rideau orange qui balaie l'écran */
+  /* Changement de page : retour en haut, puis la nouvelle page sort d'un flou (fluide, sans rideau) */
   useLayoutEffect(() => {
     setMenuOpen(false);
     if (lenis) lenis.scrollTo(0, { immediate: true, force: true });
@@ -58,11 +49,15 @@ const Shell: React.FC<LayoutProps> = ({ children }) => {
     requestAnimationFrame(() => ScrollTrigger.refresh());
 
     if (firstRoute.current) { firstRoute.current = false; return; }
-    if (consumeTravel()) return;   // la DeLorean a amené cette page : pas de rideau par-dessus
-    if (!curtain.current || prefersReducedMotion()) return;
-    // y: 0 => ignore le translateY(100%) du CSS de départ
-    gsap.fromTo(curtain.current, { y: 0, yPercent: 0 }, { yPercent: -100, duration: 0.95, ease: 'expo.inOut', delay: 0.12 });
-    gsap.fromTo(curtain.current.firstElementChild, { autoAlpha: 1, y: 0 }, { autoAlpha: 0, y: -40, duration: 0.5, ease: 'power2.in', delay: 0.1 });
+    if (!page.current || prefersReducedMotion()) return;
+    // passage d'une page à l'autre : la cassette « saute » un instant (lignes et couleurs décalées), puis redevient discrète
+    const html = document.documentElement;
+    html.classList.add('is-vhs');
+    window.setTimeout(() => html.classList.remove('is-vhs'), 650);
+    gsap.fromTo(page.current, { autoAlpha: 0, filter: 'blur(18px)', y: 14 }, {
+      autoAlpha: 1, filter: 'blur(0px)', y: 0, duration: 0.85, ease: EASE.out, delay: 0.04,
+      clearProps: 'filter,transform,opacity,visibility',   // un filtre laissé en place gênerait les éléments fixes de la page
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [location.pathname]);
 
@@ -70,20 +65,31 @@ const Shell: React.FC<LayoutProps> = ({ children }) => {
   useEffect(() => {
     let last = window.scrollY;
     let ticking = false;
+    // hauteur de la page gardée en mémoire (mise à jour quand elle change) : la relire à chaque image forçait le
+    // navigateur à recalculer la mise en page au milieu du défilement
+    let max = 1;
+    const measure = () => { max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight); };
+    measure();
+    const ro = new ResizeObserver(measure);
+    ro.observe(document.body);
+    window.addEventListener('resize', measure);
+    const hud = hudBar.current?.closest<HTMLElement>('[data-scroll-hud]') ?? null;
+    let shownPct = -1, shownOn = '';
     const update = () => {
       const y = window.scrollY;
-      const max = document.documentElement.scrollHeight - window.innerHeight;
-      // Indicateur de défilement mis à jour directement (sans re-rendu React à chaque image)
-      const p = max > 0 ? Math.min(1, y / max) : 0;
-      if (hudBar.current) hudBar.current.style.transform = `scaleX(${p})`;
-      if (hudPct.current) hudPct.current.textContent = `${Math.round(p * 100)}%`;
-      if (hudBar.current) hudBar.current.closest<HTMLElement>('[data-scroll-hud]')!.style.opacity = y > window.innerHeight * 0.5 && p < 0.96 ? '1' : '0';
+      // Indicateur de défilement mis à jour directement (sans re-rendu React), et seulement ce qui change
+      const p = Math.min(1, Math.max(0, y / max));
+      if (hudBar.current) hudBar.current.style.transform = `scaleX(${p.toFixed(4)})`;
+      const pct = Math.round(p * 100);
+      if (pct !== shownPct && hudPct.current) { shownPct = pct; hudPct.current.textContent = `${pct}%`; }
+      const on = y > window.innerHeight * 0.5 && p < 0.96 ? '1' : '0';
+      if (on !== shownOn && hud) { shownOn = on; hud.style.opacity = on; }
       if (Math.abs(y - last) > 6) { setHidden(y > last && y > window.innerHeight * 0.5); last = y; }
       ticking = false;
     };
     const onScroll = () => { if (!ticking) { requestAnimationFrame(update); ticking = true; } };
     window.addEventListener('scroll', onScroll, { passive: true });
-    return () => window.removeEventListener('scroll', onScroll);
+    return () => { window.removeEventListener('scroll', onScroll); window.removeEventListener('resize', measure); ro.disconnect(); };
   }, []);
 
   /* Menu mobile : bloque le défilement pendant qu'il est ouvert */
@@ -92,107 +98,58 @@ const Shell: React.FC<LayoutProps> = ({ children }) => {
     if (menuOpen) lenis.stop(); else lenis.start();
   }, [menuOpen, lenis]);
 
-  // Langue, jeux, musique, thème : pilule en verre liquide (ordinateur) et menu mobile
-  const controls = (
-    <>
-      {/* Langue */}
-      <DropdownMenu>
-        <DropdownMenuTrigger asChild>
-          <button type="button" aria-label={t('ui.language')} className="inline-flex h-10 items-center gap-1.5 rounded-full px-3 font-mono text-xs text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground">
-            <Globe className="h-4 w-4" />
-            {i18n.language === 'fr' ? 'FR' : 'EN'}
-            <ChevronDown className="h-3 w-3" />
-          </button>
-        </DropdownMenuTrigger>
-        <DropdownMenuContent className="liquid rounded-2xl bg-transparent">
-          <DropdownMenuItem onClick={() => changeLanguage('fr')} className="cursor-pointer">Français</DropdownMenuItem>
-          <DropdownMenuItem onClick={() => changeLanguage('en')} className="cursor-pointer">English</DropdownMenuItem>
-        </DropdownMenuContent>
-      </DropdownMenu>
-
-      {/* Mini-jeux */}
-      <Link
-        to="/games"
-        aria-label={t('ui.games')}
-        className={`inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:bg-foreground/5 ${isActive('/games') ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}
-      >
-        <Gamepad2 className="h-4 w-4" />
-      </Link>
-
-      {/* Musique d'ambiance */}
-      <SoundToggle />
-
-      {/* Thème */}
-      <button
-        type="button"
-        onClick={toggleTheme}
-        aria-label={t('ui.theme')}
-        className="group inline-flex h-10 w-10 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground"
-      >
-        <span className="transition-transform duration-500 group-hover:rotate-180">
-          {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-        </span>
-      </button>
-    </>
-  );
-
   return (
     <div className="min-h-screen bg-background text-foreground">
       <Preloader />
-      <Intro />
+      <PcIntro />
       <LiquidGlass />
-      <TimeTravel />
       <div className="grain" aria-hidden="true" />
+      <Vhs />
+      <CrtScreen />
 
       {/* Rideau de transition entre les pages */}
       <div ref={curtain} className="curtain" aria-hidden="true">
         <span className="curtain__label">{currentLabel}</span>
       </div>
 
-      {/* ─────────────── Navigation ─────────────── */}
+      {/* ─────────────── Navigation : du texte, sans verre ───────────────
+          La marque en haut à gauche ; sur grand écran, les pages puis les réglages empilés sur le bord droit, petits et
+          alignés à droite. Ils s'effacent quand on descend (vite, un par un) et reviennent quand on remonte.
+          Sur l'accueil, tant que les satellites sont dans le ciel, ils font office de menu et les objets 3D (rangés dans
+          le coin) de réglages : les liens et les réglages en texte reviennent quand ils partent. */}
       <header
-        className={`fixed inset-x-0 top-0 z-50 transition-transform duration-700 [transition-timing-function:var(--ease-out)] ${hidden && !menuOpen ? '-translate-y-full' : ''}`}
+        className="tnav fixed inset-x-0 top-0 z-50"
+        data-hidden={hidden && !menuOpen ? '' : undefined}
         style={{ paddingTop: 'env(safe-area-inset-top, 0px)' }}
       >
-        <nav className="container-x relative flex h-[var(--nav-h)] max-w-[1800px] items-center justify-between gap-4" aria-label={t('ui.mainNav')}>
-          <Link to="/" className="liquid relative z-[2] flex items-center gap-2.5 rounded-full p-1 text-primary sm:pr-4" aria-label={t('ui.homeLink')}>
-            <Logo size={40} />
-            <span className="hidden font-display text-[.95rem] font-extrabold uppercase tracking-tight text-foreground sm:inline [font-stretch:125%]">
-              Florian<span className="text-primary">.</span>G.L
-            </span>
+        <nav className="container-x relative flex h-[var(--nav-h)] max-w-[1800px] items-center justify-between gap-6" aria-label={t('ui.mainNav')}>
+          <Link to="/" className="tnav-brand relative z-[2]" aria-label={t('ui.homeLink')}>
+            <span>Florian.G.L</span>
           </Link>
 
-          {/* Pilule de navigation (ordinateur) ; sur l'accueil, elle laisse la place aux satellites tant qu'ils sont dans le ciel */}
-          <div className="glass-nav liquid hidden items-center gap-1 rounded-full p-1.5 md:flex">
-            {navItems.map((item) => (
-              <Link
-                key={item.path}
-                to={item.path}
-                className={`relative rounded-full px-4 py-2 text-sm font-medium transition-colors ${
-                  isActive(item.path) ? 'bg-primary text-primary-foreground' : 'text-foreground/80 hover:bg-foreground/10 hover:text-foreground'
-                }`}
-              >
-                {item.label}
-              </Link>
-            ))}
-          </div>
-
-          <div className="relative z-[2] flex items-center gap-1">
-            <div className="glass-controls liquid hidden items-center gap-0.5 rounded-full p-1 md:flex">{controls}</div>
-            {/* Accueil : planète, soucoupe, pulsar et soleil en 3D tant que les satellites sont dans le ciel */}
+          <div className="tnav-right z-[2] flex items-center">
+            <ul className="tnav-links hidden md:flex">
+              {navItems.filter((item) => item.path !== '/').map((item, i) => (
+                <li key={item.path} style={{ '--i': i } as React.CSSProperties}>
+                  <Link to={item.path} className={`tnav-link${isActive(item.path) ? ' is-active' : ''}`} aria-current={isActive(item.path) ? 'page' : undefined}>
+                    {item.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+            <div className="tnav-controls hidden md:flex"><NavControls bar /></div>
+            {/* Accueil : planète, soucoupe, pulsar et soleil en 3D, rangés dans le coin tant que les satellites sont dans le ciel */}
             {location.pathname === '/' && <SpaceControls />}
             {/* Bouton menu (mobile) */}
             <button
               type="button"
-              className="liquid relative h-[50px] w-[50px] rounded-full md:hidden"
+              className="tnav-link tnav-menu md:hidden"
               aria-expanded={menuOpen}
               aria-controls="mobile-menu"
               aria-label={menuOpen ? t('ui.close') : t('ui.menu')}
               onClick={() => setMenuOpen((o) => !o)}
             >
-              <span className={`absolute left-[14px] right-[14px] top-[17px] h-0.5 rounded bg-foreground transition-transform duration-500 ${menuOpen ? 'translate-y-[6px] rotate-45' : ''}`} />
-              <span className={`absolute left-[14px] right-[14px] top-[23px] h-0.5 rounded bg-foreground transition-opacity ${menuOpen ? 'opacity-0' : ''}`} />
-              <span className={`absolute left-[14px] right-[14px] top-[29px] h-0.5 rounded bg-foreground transition-transform duration-500 ${menuOpen ? '-translate-y-[6px] -rotate-45' : ''}`} />
+              {menuOpen ? t('ui.close') : t('ui.menu')}
             </button>
           </div>
         </nav>
@@ -203,25 +160,25 @@ const Shell: React.FC<LayoutProps> = ({ children }) => {
           className={`fixed inset-0 -z-[1] flex flex-col justify-between bg-background px-[var(--gutter)] pb-10 pt-[calc(var(--nav-h)+24px)] transition-[opacity,visibility] duration-500 md:hidden ${menuOpen ? 'visible opacity-100' : 'invisible opacity-0'}`}
         >
           <ul className="space-y-1">
-            {[...navItems, { path: '/games', label: t('nav.games') }].map((item, i) => (
+            {navItems.map((item, i) => (
               <li
                 key={item.path}
                 className={`transition-all duration-700 [transition-timing-function:var(--ease-out)] ${menuOpen ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0'}`}
                 style={{ transitionDelay: menuOpen ? `${i * 50}ms` : '0ms' }}
               >
                 <Link to={item.path} className={`flex items-baseline gap-4 py-1 font-display text-[clamp(2rem,10vw,3.2rem)] font-extrabold uppercase leading-none tracking-tight [font-stretch:118%] ${isActive(item.path) ? 'text-primary' : 'text-foreground'}`}>
-                  <span className="led text-sm text-primary">{String(i + 1).padStart(2, '0')}</span>
+                  <span className="led text-sm text-foreground/40">{String(i + 1).padStart(2, '0')}</span>
                   {item.label}
                 </Link>
               </li>
             ))}
           </ul>
-          <div className="flex items-center gap-2">{controls}</div>
+          <div className="tnav-mobile-controls flex flex-wrap items-center gap-x-6 gap-y-3"><NavControls /></div>
         </div>
       </header>
 
       {/* ─────────────── Contenu ─────────────── */}
-      <main className="relative">{children}</main>
+      <main ref={page} className="relative">{children}</main>
 
       {location.pathname !== '/chatbot' && <Footer />}
 

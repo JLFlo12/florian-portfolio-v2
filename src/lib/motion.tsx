@@ -94,11 +94,15 @@ export function bandReveal(el: HTMLElement, delay = 0) {
       el.style.removeProperty('visibility');
     },
   })
-    .fromTo(bands, { scaleX: 0, transformOrigin: '0% 50%' }, { scaleX: 1, duration: cover, ease: 'power3.inOut', stagger: each }, 0)
+    .fromTo(bands, { scaleX: 0, transformOrigin: '0% 50%' }, { scaleX: 1, duration: cover, ease: EASE.inOut, stagger: each }, 0)
     .set(el, { visibility: 'visible' }, covered)
     .set(bands, { transformOrigin: '100% 50%' }, covered)
-    .to(bands, { scaleX: 0, duration: 0.55, ease: 'power3.inOut', stagger: each }, covered);
+    .to(bands, { scaleX: 0, duration: 0.55, ease: EASE.inOut, stagger: each }, covered);
 }
+
+/** Les trois courbes du site pour GSAP (mêmes rôles que --ease-out / --ease-in / --ease-in-out en CSS, MOTION.md) :
+ *  entrer, sortir, aller-retour. 'none' seulement pour ce qui suit le défilement. */
+export const EASE = { out: 'expo.out', in: 'power3.in', inOut: 'power3.inOut' } as const;
 
 /* ───────────────────────────────────────────────────────────────
    useReveal : active les animations d'apparition dans un bloc.
@@ -121,21 +125,24 @@ export function useReveal(scope: React.RefObject<HTMLElement>, deps: React.Depen
         ScrollTrigger.create({ trigger, start, once: true, onEnter });
 
       root.querySelectorAll<HTMLElement>('[data-reveal]').forEach((el) => {
-        gsap.set(el, { autoAlpha: 0, y: 44 });
-        once(el, () => gsap.to(el, { autoAlpha: 1, y: 0, duration: 1.1, ease: 'power3.out', clearProps: 'transform' }));
+        // le bloc monte et sort d'un flou (fluide, comme une mise au point)
+        gsap.set(el, { autoAlpha: 0, y: 44, filter: 'blur(14px)' });
+        once(el, () => gsap.to(el, { autoAlpha: 1, y: 0, filter: 'blur(0px)', duration: 1.1, ease: EASE.out, clearProps: 'transform,filter' }));
       });
 
+      // chaque enfant apparaît quand IL entre à l'écran (pas tous d'un coup quand le groupe arrive) ; ceux qui entrent
+      // ensemble se suivent de 90 ms
       root.querySelectorAll<HTMLElement>('[data-stagger]').forEach((group) => {
-        const items = Array.from(group.children);
-        const flip = group.dataset.stagger === 'flip';
-        gsap.set(items, flip
-          ? { autoAlpha: 0, y: 70, rotationY: -55, z: -160, transformPerspective: 1100, transformOrigin: '0% 50%' }
-          : { autoAlpha: 0, y: 50 });
-        once(group, () => gsap.to(items, {
-          autoAlpha: 1, y: 0, rotationY: 0, z: 0,
-          duration: flip ? 1.4 : 1, ease: flip ? 'expo.out' : 'power3.out', stagger: 0.08,
-          clearProps: 'transform', // rend la main aux effets de survol CSS
-        }), 'top 90%');
+        const items = Array.from(group.children) as HTMLElement[];
+        if (!items.length) return;
+        gsap.set(items, { autoAlpha: 0, y: 48, filter: 'blur(10px)' });
+        ScrollTrigger.batch(items, {
+          start: 'top 92%', once: true,
+          onEnter: (els) => gsap.to(els, {
+            autoAlpha: 1, y: 0, filter: 'blur(0px)', duration: 1.05, ease: EASE.out, stagger: 0.09,
+            clearProps: 'transform,filter', // rend la main aux effets de survol CSS
+          }),
+        });
       });
 
       // Hors du contexte : une bande lancée va au bout même si le bloc relance ses animations
@@ -151,7 +158,7 @@ export function useReveal(scope: React.RefObject<HTMLElement>, deps: React.Depen
 
       root.querySelectorAll<HTMLElement>('[data-rule]').forEach((rule) => {
         gsap.set(rule, { scaleX: 0 });
-        once(rule, () => gsap.to(rule, { scaleX: 1, duration: 1.2, ease: 'expo.out' }));
+        once(rule, () => gsap.to(rule, { scaleX: 1, duration: 1.2, ease: EASE.out }));
       });
 
       root.querySelectorAll<HTMLElement>('[data-count]').forEach((el) => {
@@ -160,7 +167,7 @@ export function useReveal(scope: React.RefObject<HTMLElement>, deps: React.Depen
         const state = { v: 0 };
         const write = () => { el.textContent = String(Math.round(state.v)).padStart(pad, '0'); };
         write();
-        once(el, () => gsap.to(state, { v: target, duration: 1.6, ease: 'power2.out', onUpdate: write }));
+        once(el, () => gsap.to(state, { v: target, duration: 1.6, ease: EASE.out, onUpdate: write }));
       });
     }, root);
 
@@ -173,8 +180,8 @@ export function useReveal(scope: React.RefObject<HTMLElement>, deps: React.Depen
 /** Petit effet "aimant" : l'élément suit légèrement la souris. */
 export function magnetic(el: HTMLElement | null, strength = 0.25) {
   if (!el || !hasFinePointer() || prefersReducedMotion()) return () => {};
-  const x = gsap.quickTo(el, 'x', { duration: 0.5, ease: 'power3.out' });
-  const y = gsap.quickTo(el, 'y', { duration: 0.5, ease: 'power3.out' });
+  const x = gsap.quickTo(el, 'x', { duration: 0.5, ease: EASE.out });
+  const y = gsap.quickTo(el, 'y', { duration: 0.5, ease: EASE.out });
   const move = (e: PointerEvent) => {
     const r = el.getBoundingClientRect();
     x((e.clientX - r.left - r.width / 2) * strength);

@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useParams, Link } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, ChevronLeft, ChevronRight, Download, ExternalLink, FileText, Code, Palette, Pencil, X, Lock, LogOut } from 'lucide-react';
+import { ArrowUpRight, Download, ExternalLink, FileText, Code, Palette, Pencil, X, Lock, LogOut } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { getProjectGallery, ProjectFile } from '@/data/projectGalleries';
 import { supabase } from '@/integrations/supabase/client';
@@ -80,7 +80,7 @@ const fileIcon = (type: string) => {
 /* ——— En-tête de section : numéro LED, titre, action à droite ——— */
 const SectionHead = ({ index, title, action }: { index: string; title: string; action?: React.ReactNode }) => (
   <div className="case-head">
-    <h2 data-band><span className="led text-base text-primary">{index}</span>{title}</h2>
+    <h2 data-band><span className="led text-base text-foreground/40">{index}</span>{title}</h2>
     {action}
   </div>
 );
@@ -157,13 +157,13 @@ interface CaseStudyProps {
   editor?: React.ReactNode;
 }
 
-const CaseStudy = ({ title, status, done, description, tags, cover, slides, details, detailsTitle, reflection = [], files = [], shots, counter, toolbar, editor }: CaseStudyProps) => {
+const CaseStudy = ({ title, status, description, tags, cover, slides, details, detailsTitle, reflection = [], files = [], shots, counter, toolbar, editor }: CaseStudyProps) => {
   const { t } = useTranslation();
   let section = 0;
   const next = () => pad(++section);
 
   const meta = [
-    status && { label: t('gallery.status'), value: <span className="inline-flex items-center gap-2">{done ? <span className="text-[hsl(var(--online))]">✓</span> : <span className="status-dot !bg-primary" />}{status}</span> },
+    status && { label: t('gallery.status'), value: status },
     tags.length > 0 && { label: t('gallery.field'), value: tags.slice(0, 3).join(' · ') },
     (slides || details.length > 0 || shots.length > 0) && {
       label: t('gallery.format'),
@@ -175,21 +175,21 @@ const CaseStudy = ({ title, status, done, description, tags, cover, slides, deta
     <>
       {/* Barre du haut : retour, position dans la liste, projet précédent / suivant, admin */}
       <div className="container-x flex flex-wrap items-center justify-between gap-3" data-reveal>
-        <Link to="/projects" className="btn-ghost liquid !py-2.5 text-sm">
-          <ArrowLeft className="h-4 w-4" /> {t('gallery.back')}
+        <Link to="/projects" className="case-nav">
+          <span aria-hidden="true">←</span> {t('gallery.back')}
         </Link>
         <div className="flex items-center gap-2">
           {counter && (
             <>
-              <span className="led mr-2 text-sm text-primary">{pad(counter.index)} <span className="text-muted-foreground">/ {pad(counter.total)}</span></span>
+              <span className="case-nav mr-3 !text-muted-foreground">{pad(counter.index)} / {pad(counter.total)}</span>
               {counter.prev && (
-                <Link to={counter.prev.href} aria-label={`${t('gallery.prev')} : ${counter.prev.title}`} className="liquid inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:text-primary">
-                  <ChevronLeft className="h-4 w-4" />
+                <Link to={counter.prev.href} aria-label={`${t('gallery.prev')} : ${counter.prev.title}`} className="case-nav px-2">
+                  <span aria-hidden="true">←</span>
                 </Link>
               )}
               {counter.next && (
-                <Link to={counter.next.href} aria-label={`${t('gallery.next')} : ${counter.next.title}`} className="liquid inline-flex h-10 w-10 items-center justify-center rounded-full transition-colors hover:text-primary">
-                  <ChevronRight className="h-4 w-4" />
+                <Link to={counter.next.href} aria-label={`${t('gallery.next')} : ${counter.next.title}`} className="case-nav px-2">
+                  <span aria-hidden="true">→</span>
                 </Link>
               )}
             </>
@@ -201,7 +201,6 @@ const CaseStudy = ({ title, status, done, description, tags, cover, slides, deta
       {/* En-tête : statut, titre, fiche technique */}
       <header className="container-x mt-12 lg:mt-16">
         <p className="eyebrow" data-band>
-          <span className="eyebrow__index">{done ? '✓' : '··'}</span>
           <span className="eyebrow__rule" data-rule aria-hidden="true" />
           <span className="eyebrow__label">{status ?? 'projets'}</span>
         </p>
@@ -226,9 +225,7 @@ const CaseStudy = ({ title, status, done, description, tags, cover, slides, deta
               <div>
                 {description && <p className={`case-lede${description.length > 160 ? ' case-lede--long' : ''}`} data-band="0.1">{description}</p>}
                 {tags.length > 0 && (
-                  <div className="mt-8 flex flex-wrap gap-2" data-reveal>
-                    {tags.map((tag) => <span key={tag} className="chip">{tag}</span>)}
-                  </div>
+                  <p className="pcard__tags mt-8" data-reveal>{tags.join(' / ')}</p>
                 )}
               </div>
             </section>
@@ -257,7 +254,7 @@ const CaseStudy = ({ title, status, done, description, tags, cover, slides, deta
               <div className="case-details" data-stagger>
                 {details.map((detail, i) => (
                   <article key={i} className="case-detail">
-                    <p className="led text-sm text-primary">{pad(i + 1)}</p>
+                    <p className="led text-sm text-foreground/40">{pad(i + 1)}</p>
                     <h3 className="case-detail__title">{cleanSection(detail.section)}</h3>
                     <ul className="case-detail__list">
                       {detail.content.map((item, j) => <li key={j}>{stripEmoji(item)}</li>)}
@@ -275,7 +272,7 @@ const CaseStudy = ({ title, status, done, description, tags, cover, slides, deta
               <div className="case-details" data-stagger>
                 {reflection.map((item, i) => (
                   <article key={i} className="case-detail">
-                    <p className="led text-sm text-primary">{pad(i + 1)}</p>
+                    <p className="led text-sm text-foreground/40">{pad(i + 1)}</p>
                     <h3 className="case-detail__title">{cleanSection(item.section)}</h3>
                     <div className="case-reflect">
                       {item.content.map((text, j) => <p key={j}>{stripEmoji(text)}</p>)}
@@ -317,7 +314,7 @@ const CaseStudy = ({ title, status, done, description, tags, cover, slides, deta
                       ? <a href={shot.url} target="_blank" rel="noopener noreferrer" className="case-shot__frame"><img src={shot.url} alt={shot.title} loading="lazy" decoding="async" /></a>
                       : <span className="case-shot__frame case-shot__frame--empty">{t('gallery.soon')}</span>}
                     <figcaption>
-                      <span className="led text-xs text-primary">{pad(i + 1)}</span>
+                      <span className="led text-xs text-foreground/40">{pad(i + 1)}</span>
                       <span className="font-semibold text-foreground">{shot.title}</span>
                       {shot.description && <span className="text-muted-foreground"> — {shot.description}</span>}
                     </figcaption>
@@ -471,7 +468,7 @@ const ProjectGallery = () => {
         <div className="container-x flex flex-col items-start gap-8">
           <p className="led text-[clamp(4rem,14vw,10rem)] leading-none text-primary">404</p>
           <h1 className="title-xl">{t('gallery.notFound')}</h1>
-          <Link to="/projects" className="btn-ghost liquid !py-2.5 text-sm"><ArrowLeft className="h-4 w-4" /> {t('gallery.back')}</Link>
+          <Link to="/projects" className="case-nav"><span aria-hidden="true">←</span> {t('gallery.back')}</Link>
         </div>
       </div>
     );

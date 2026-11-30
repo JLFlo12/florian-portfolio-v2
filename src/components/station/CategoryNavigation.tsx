@@ -36,7 +36,7 @@ const CategoryNavigation = ({ active, onSelect, className = '', filter = false }
                 className={`station-chip ${on ? 'is-on' : ''}`}
               >
                 {cat === 'all' ? t('home.allTools') : t(`home.categories.${cat}`)}
-                <span className="ml-2 opacity-60">{count(cat)}</span>
+                <sup className="station-chip__n">{count(cat)}</sup>
               </button>
             </li>
           );

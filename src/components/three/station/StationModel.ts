@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { ModuleId } from '@/components/station/layout';
-import { moduleById } from '@/components/station/scrollTimeline';
+import { ANTENNA, DEPART, moduleById } from '@/components/station/scrollTimeline';
 import { Builder, createSharedGeometry } from './builder';
 import { PALETTE, makeRng, mat4, moduleProfile, type Profile, type Quality, type StationUniforms } from './kit';
 import { createMaterials, type ModuleAccents } from './materials';
 import { placeIndustrial, type IndustrialKit } from './IndustrialModules';
+import { dish } from './StationModules';
 import {
   buildArchive, buildDataCenter, buildDevelopment, buildEngineering, buildGameDev, buildNetwork,
   buildSecurity, buildTelecom, buildVirtualization, type ModuleRuntime,
@@ -28,6 +29,9 @@ export interface Station {
   update(time: number, dt: number, active: Partial<Record<ModuleId, number>>, dwell: Partial<Record<ModuleId, number>>, ambient: boolean): void;
   /** Ajoute les structures industrielles (modèle chargé à part) sur la poutre principale. */
   attachIndustrial(kit: IndustrialKit): THREE.Object3D[];
+  /** L'antenne posée sur la planète (fin de la visite) : sa taille (0 → 1), sa visée (0 l'horizon → 1 le ciel) et
+   *  ses ondes (0 → 1 ; time : l'horloge de la scène, en secondes). */
+  antenna(grow: number, aim: number, signal: number, time: number): void;
   dispose(): void;
 }
 
@@ -250,6 +254,52 @@ export async function buildStation(q: Quality, uniforms: StationUniforms & { uSc
     modules.push(make());
     await step();
   }
+  /* ——— Fin de la visite : une grande antenne parabolique posée sur la planète, sous la station, tournée vers le ciel
+     (la caméra se pose derrière elle, puis lève les yeux là où elle écoute : l'étoile du parcours) ——— */
+  const ant = (() => {
+    const center = new THREE.Vector3(600, -6900, -3200);   // la planète (SpaceEnvironment.PLANET)
+    const at = new THREE.Vector3(...ANTENNA.base);
+    const root = new THREE.Group();
+    root.position.copy(at);
+    root.quaternion.setFromUnitVectors(V(0, 1, 0), at.clone().sub(center).normalize());
+    root.scale.setScalar(ANTENNA.scale);
+    group.add(root);
+    const az = new THREE.Group();
+    root.add(az);
+    const foot = b.fork();
+    foot.cyl(5.2, 6, 0.9, M.dark, mat4(0, 0.1, 0), 36);
+    foot.cyl(1.7, 2.4, 3.6, M.hull, mat4(0, 2.2, 0), 24);
+    foot.box(5.6, 1, 2.4, M.frame, mat4(0, 4.2, 0), 0.2);
+    for (const s of [-1, 1]) foot.box(0.75, 4.6, 1.9, M.frame, mat4(s * 2.6, 6.2, 0), 0.2);
+    foot.lights.add(0, 4.9, 1.3, PALETTE.orangeHot, 0.8, 2, 0.4, 3);
+    foot.flush(az);
+    const el = new THREE.Group();
+    el.position.set(0, 9, 0);
+    az.add(el);
+    const big = dish(b, el, 10, 3.1, core);
+    big.position.set(0, -1.2, 0);
+    // visée : la direction où la caméra lève les yeux à la fin (dans le repère du sol, axe +Y = verticale du lieu)
+    const aim = new THREE.Vector3(...DEPART.target).sub(new THREE.Vector3(...DEPART.pos)).normalize()
+      .applyQuaternion(root.quaternion.clone().invert());
+    const az0 = Math.atan2(aim.x, aim.z);
+    const el0 = Math.acos(Math.min(1, Math.max(-1, aim.y)));
+    // ses ondes : des anneaux fins qui partent de la parabole et montent le long de son axe en s'élargissant
+    const ring = new THREE.RingGeometry(0.978, 1, 128).rotateX(-Math.PI / 2);
+    const waves = Array.from({ length: 3 }, () => {
+      const m = new THREE.Mesh(ring, new THREE.MeshBasicMaterial({
+        color: PALETTE.orangeHot, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+        side: THREE.DoubleSide, toneMapped: false,
+      }));
+      m.visible = false;
+      m.frustumCulled = false;
+      el.add(m);
+      return m;
+    });
+    disposables.push(ring, ...waves.map((w) => w.material as THREE.Material));
+    root.visible = false;
+    return { root, az, el, az0, el0, waves };
+  })();
+
   b.flush(group);
   const linkMesh = links.build(group, uniforms);
   if (linkMesh) disposables.push(linkMesh.geometry, linkMesh.material as THREE.Material);
@@ -273,6 +323,23 @@ export async function buildStation(q: Quality, uniforms: StationUniforms & { uSc
         m.accents.active.value = a;
         m.update(time, dt, a, dwell[m.id] ?? 0, ambient);
       }
+    },
+    antenna(grow, aim, signal, time) {
+      ant.root.visible = grow > 0.002;
+      if (!ant.root.visible) return;
+      ant.root.scale.setScalar(ANTENNA.scale * grow);
+      // au repos, la parabole regarde l'horizon (un peu de côté) ; elle pivote et se lève vers le ciel
+      ant.az.rotation.y = ant.az0 + 0.55 * (1 - aim);
+      ant.el.rotation.x = ant.el0 + (1.32 - ant.el0) * (1 - aim);
+      ant.waves.forEach((w, i) => {
+        const ph = (time * 0.42 + i / ant.waves.length) % 1;
+        const a = signal * Math.pow(Math.sin(Math.PI * ph), 1.4) * Math.pow(1 - ph, 1.2) * 0.55;
+        w.visible = a > 0.004;
+        if (!w.visible) return;
+        w.position.set(0, 3 + ph * 110, 0);
+        w.scale.setScalar(7 + ph * 34);
+        (w.material as THREE.MeshBasicMaterial).opacity = a;
+      });
     },
     attachIndustrial(kit) {
       industrial = kit;

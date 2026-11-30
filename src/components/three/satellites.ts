@@ -7,7 +7,8 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
    - Projets : satellite à grande parabole ;
    - À propos : Spoutnik chromé et ses quatre antennes ;
    - Contact : satellite de télécommunication qui émet des ondes ;
-   - Jarvis : sphère sombre au cœur orange, dans son anneau.
+   - Jarvis : une petite planète à anneaux, une géante gazeuse aux bandes brunes, cuivre et orange, avec sa tempête
+     (textures dessinées ici, sur toile : aucune image à charger).
    Les modèles (makeSatelliteKit) servent au ciel de l'accueil, où ils tournent autour de la planète
    (three/Planet.tsx) ; metalEnvironment sert aussi aux boutons 3D (three/spaceControls.ts).
    Ils tournent lentement ; au survol, ils grossissent et tournent plus vite ; la page en cours
@@ -64,8 +65,68 @@ export const makeSatelliteKit = (envMap: THREE.Texture) => {
   const white = metal({ color: 0xc9ced4, metalness: 1, roughness: 0.18, side: THREE.DoubleSide }); // paraboles : chrome clair
   const steel = metal({ color: 0x8d939b, metalness: 1, roughness: 0.3 });
   const chrome = metal({ color: 0xdfe3e8, metalness: 1, roughness: 0.1 });
-  const core = metal({ color: 0x2a2c30, emissive: ORANGE, emissiveIntensity: 0.2, metalness: 0.8, roughness: 0.25 });
-  const ringMat = metal({ color: 0xc9ced4, emissive: ORANGE, emissiveIntensity: 0.12, metalness: 1, roughness: 0.2 });
+  // Jarvis : une géante gazeuse. Ses bandes (latitude), dans la palette du site, ondulent un peu ; une tempête ovale
+  // dans l'hémisphère sud. Tirage fixe (pas de hasard) : la planète est la même à chaque visite.
+  const planetTexture = (() => {
+    const W = 256, H = 128;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = H;
+    const g = c.getContext('2d')!;
+    const tones = ['#21150f', '#33200f', '#4a2b17', '#66391c', '#844a22', '#a45c2a', '#c8743a', '#e3a066', '#efd2ad'];
+    for (let x = 0; x < W; x++) {
+      for (let y = 0; y < H; y++) {
+        const v = y / H;
+        const wave = Math.sin(x / W * Math.PI * 6 + v * 9) * 0.012 + Math.sin(x / W * Math.PI * 14 + v * 23) * 0.006;
+        const b = v + wave;
+        const n = Math.sin(b * 41) * 0.55 + Math.sin(b * 97 + 1.3) * 0.25 + Math.sin(b * 17 + 0.4) * 0.6 + Math.sin(b * 6.2) * 0.3;
+        const k = Math.max(0, Math.min(tones.length - 1, Math.round(((n + 1.7) / 3.4) * (tones.length - 1))));
+        g.fillStyle = tones[k];
+        g.fillRect(x, y, 1, 1);
+      }
+    }
+    // la tempête : un ovale orange cerné de sombre
+    g.save();
+    g.translate(W * 0.62, H * 0.66);
+    g.scale(1, 0.5);
+    g.fillStyle = 'rgba(28, 16, 10, .55)';
+    g.beginPath(); g.arc(0, 0, 15, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#d9682a';
+    g.beginPath(); g.arc(0, 0, 11, 0, Math.PI * 2); g.fill();
+    g.fillStyle = 'rgba(239, 210, 173, .5)';
+    g.beginPath(); g.arc(-2, -2, 5, 0, Math.PI * 2); g.fill();
+    g.restore();
+    const t = keep(new THREE.CanvasTexture(c));
+    t.colorSpace = THREE.SRGBColorSpace;
+    t.anisotropy = 4;
+    return t;
+  })();
+  // ses anneaux : des bandes claires et sombres, des vides (comme la division de Cassini), le bord fondu
+  const ringTexture = (() => {
+    const W = 256;
+    const c = document.createElement('canvas');
+    c.width = W;
+    c.height = 2;
+    const g = c.getContext('2d')!;
+    for (let x = 0; x < W; x++) {
+      const u = x / (W - 1);
+      const band = 0.55 + 0.25 * Math.sin(u * 63) + 0.2 * Math.sin(u * 151 + 0.7);
+      const gap = (u > 0.58 && u < 0.64) || (u > 0.86 && u < 0.88) ? 0.12 : 1;
+      const edge = Math.min(1, u / 0.08, (1 - u) / 0.12);
+      const a = Math.max(0, Math.min(1, band * gap * edge * 1.15));
+      const l = 0.82 + 0.18 * Math.sin(u * 37);
+      g.fillStyle = `rgba(${Math.round(226 * l)}, ${Math.round(196 * l)}, ${Math.round(160 * l)}, ${a.toFixed(3)})`;
+      g.fillRect(x, 0, 1, 2);
+    }
+    const t = keep(new THREE.CanvasTexture(c));
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  })();
+  const planetMat = keep(new THREE.MeshStandardMaterial({ map: planetTexture, roughness: 0.85, metalness: 0, envMap, envMapIntensity: 0.25 }));
+  const ringMat = keep(new THREE.MeshStandardMaterial({
+    map: ringTexture, transparent: true, side: THREE.DoubleSide, depthWrite: false, roughness: 0.7, metalness: 0,
+    emissive: ORANGE, emissiveIntensity: 0.14,
+  }));
   const beaconMat = keep(new THREE.MeshBasicMaterial({ color: ORANGE, transparent: true }));
   const beaconGeometry = keep(new THREE.SphereGeometry(1.5, 12, 8));
 
@@ -151,8 +212,17 @@ export const makeSatelliteKit = (envMap: THREE.Texture) => {
 
   const orb = (): Built => {
     const body = new THREE.Group();
-    body.add(mesh(new THREE.SphereGeometry(6.5, 32, 20), core));
-    const ring = mesh(new THREE.TorusGeometry(12.5, 0.8, 8, 48), ringMat);
+    body.add(mesh(new THREE.SphereGeometry(6.5, 48, 28), planetMat));
+    // anneau plat ; coordonnées de texture polaires (u : du bord intérieur au bord extérieur)
+    const inner = 8.6, outer = 15;
+    const ringGeo = new THREE.RingGeometry(inner, outer, 96, 1);
+    const pos = ringGeo.attributes.position;
+    const uv = ringGeo.attributes.uv;
+    for (let i = 0; i < pos.count; i++) {
+      const r = Math.hypot(pos.getX(i), pos.getY(i));
+      uv.setXY(i, (r - inner) / (outer - inner), 0.5);
+    }
+    const ring = mesh(ringGeo, ringMat);
     ring.rotation.set(Math.PI / 2 - 0.35, 0.25, 0);
     body.add(ring);
     return { body, beacon: new THREE.Vector3(0, 9, 0), spin: ring };

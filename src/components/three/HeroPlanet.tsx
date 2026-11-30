@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { planetState } from './planetState';
 import { onReady } from '@/lib/ready';
 import { hasWebGL } from './webgl';
+import { pcDone, pcWanted } from '@/lib/pcIntro';
 
 // La scène three.js est chargée à part (elle ne ralentit pas l'affichage du reste du site)
 const Planet = lazy(() => import('./Planet'));
@@ -16,8 +17,17 @@ const HeroPlanet = ({ section, orbit = false }: { section: React.RefObject<HTMLE
   const label = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);
   const [webgl] = useState(hasWebGL);
+  // le vieux PC de l'intro (fx/PcIntro) est dessiné dans la page : la planète, cachée dessous, attend qu'il ait fini
+  // pour se construire (pendant le démarrage BIOS, dessiné à part)
+  const [pcBusy, setPcBusy] = useState(pcWanted);
 
   useEffect(() => onReady(() => { planetState.ready = true; }), []);
+  useEffect(() => {
+    if (!pcBusy) return;
+    let live = true;
+    void pcDone().then(() => { if (live) setPcBusy(false); });
+    return () => { live = false; };
+  }, [pcBusy]);
 
   useEffect(() => {
     const move = (e: PointerEvent) => {
@@ -47,16 +57,14 @@ const HeroPlanet = ({ section, orbit = false }: { section: React.RefObject<HTMLE
 
   return (
     <div className="absolute inset-0" aria-hidden="true">
-      {webgl ? (
+      {pcBusy ? null : webgl ? (
         <Suspense fallback={fallback}>
           <Planet label={label} visible={visible} orbit={orbit} />
         </Suspense>
       ) : fallback}
       {/* Étiquette qui suit la balise La Réunion sur la planète */}
       <div ref={label} className="pointer-events-none absolute left-0 top-0 opacity-0 will-change-transform">
-        <span className="ml-3 -mt-3 inline-flex items-center gap-2 whitespace-nowrap liquid liquid-strong rounded-full border-primary/50 px-3 py-1 font-mono text-[.68rem] text-foreground">
-          <span className="status-dot" /> {t('ui.homeBeacon')}
-        </span>
+        <span className="hero-beacon">{t('ui.homeBeacon')}</span>
       </div>
     </div>
   );

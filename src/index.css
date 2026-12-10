@@ -1741,6 +1741,9 @@ html:not(.vhs-tape).is-vhs body, html:not(.vhs-tape).is-loading body { text-shad
 /* puce graphique intégrée : grain fixe, sans mélange « overlay » (recomposé à chaque image sinon) */
 html.gpu-low .grain { animation: none; mix-blend-mode: normal; opacity: .025; }
 html.is-vhs .grain, html.is-loading .grain { opacity: .18; }
+/* puce intégrée : grain posé à plat (sans « overlay »), donc 18 % = un voile gris sur la page aux changements de page
+   (« ça devient légèrement blanc », 2026-12-10) : à peine plus fort qu'au repos */
+html.gpu-low.is-vhs .grain, html.gpu-low.is-loading .grain { opacity: .04; }
 @keyframes grain-jump {
   0% { transform: translate3d(0, 0, 0); } 12% { transform: translate3d(-23px, 17px, 0); } 25% { transform: translate3d(31px, -9px, 0); }
   37% { transform: translate3d(-11px, -29px, 0); } 50% { transform: translate3d(19px, 26px, 0); } 62% { transform: translate3d(-34px, 4px, 0); }

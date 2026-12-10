@@ -746,7 +746,9 @@
     font-size: clamp(1.9rem, 2.9vw, 3rem); line-height: .95; letter-spacing: -.03em; text-wrap: balance;
   }
   .mod__tools { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1.3rem; margin: 1.2rem 0 0; padding: 0; list-style: none; border-top: 1px solid rgb(var(--st-text) / .16); }
-  .mod__tools > li { --on: clamp(0, calc(var(--p) * 2.6 - var(--i) * .1 - .4), 1); opacity: var(--on); translate: 0 calc((1 - var(--on)) * 8px); }
+  /* décalage d'apparition ramené à la longueur de la liste : le dernier outil est entièrement visible à --p = 1 */
+  .mod__tools > li { --on: clamp(0, calc(var(--p) * 2.6 - var(--i) * min(.1, 1.1 / var(--n, 9)) - .4), 1); opacity: var(--on); translate: 0 calc((1 - var(--on)) * 8px); }
+  .mod__tools[data-many] { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 1rem; }   /* plus de 10 outils (Sécurité, Développement) */
   /* un outil : son logo (en couleur de texte) et son nom, sur un filet fin ; l'outil en cours en orange, filet compris */
   .mod__tool {
     display: flex; align-items: center; gap: .65rem; width: 100%; min-width: 0; padding: .5rem 0; text-align: left;

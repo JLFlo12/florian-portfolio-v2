@@ -71,6 +71,48 @@ export const TOOLS: Tool[] = [
     category: 'security',
     description: 'Plateforme de test de sécurité des applications web. Proxy d\'interception, scanner de vulnérabilités et outils d\'intrusion.'
   },
+  {
+    name: 'Wazuh',
+    icon: <ShieldAlert className="h-8 w-8" />,
+    category: 'security',
+    description: 'SIEM et XDR open source : il collecte les journaux, les décode et lève des alertes. J\'y ai écrit un décodeur pour le pare-feu OPNsense et cinq règles de détection, puis monté un SOC avec tickets.'
+  },
+  {
+    name: 'Sigma',
+    icon: <FileCode className="h-8 w-8" />,
+    category: 'security',
+    description: 'Format standard pour écrire des règles de détection indépendantes de l\'outil. J\'ai converti mes règles Sigma en requêtes Loki pour détecter une attaque rejouée.'
+  },
+  {
+    name: 'Falco',
+    icon: <Bug className="h-8 w-8" />,
+    category: 'security',
+    description: 'Détection d\'intrusion au niveau du système (eBPF) : il repère en direct les accès suspects sur un serveur. Utilisé pour surveiller la lecture d\'un coffre de données classifiées.'
+  },
+  {
+    name: 'PingCastle',
+    icon: <ClipboardCheck className="h-8 w-8" />,
+    category: 'security',
+    description: 'Outil d\'audit de la sécurité d\'un Active Directory, avec un score de risque. J\'ai ramené ce score de 55 à 15 sur 100 en durcissant le domaine.'
+  },
+  {
+    name: 'BloodHound',
+    icon: <Network className="h-8 w-8" />,
+    category: 'security',
+    description: 'Cartographie des chemins d\'attaque dans un Active Directory : qui peut devenir administrateur du domaine, et par où. Utilisé avant et après durcissement.'
+  },
+  {
+    name: 'Stormshield',
+    icon: <Shield className="h-8 w-8" />,
+    category: 'security',
+    description: 'Pare-feu français certifié par l\'ANSSI. Utilisé pour le filtrage et la segmentation de l\'infrastructure d\'une banque fictive.'
+  },
+  {
+    name: 'FortiGate',
+    icon: <ShieldCheck className="h-8 w-8" />,
+    category: 'security',
+    description: 'Pare-feu nouvelle génération de Fortinet : règles de filtrage, NAT et VPN IPsec entre sites. Utilisé pour une architecture à deux niveaux de pare-feu.'
+  },
   // ── Réseau ──
   {
     name: 'GNS3',
@@ -107,6 +149,18 @@ export const TOOLS: Tool[] = [
     icon: <Gauge className="h-8 w-8" />,
     category: 'network',
     description: 'Plateforme de tableaux de bord pour visualiser des métriques en temps réel (Zabbix, Prometheus…). Étudiée dans mon projet de supervision réseau.'
+  },
+  {
+    name: 'Prometheus',
+    icon: <Activity className="h-8 w-8" />,
+    category: 'network',
+    description: 'Collecte de métriques (CPU, mémoire, services) et alertes, affichées ensuite dans Grafana. Monté pour superviser un système d\'information simulé.'
+  },
+  {
+    name: 'Loki',
+    icon: <Database className="h-8 w-8" />,
+    category: 'network',
+    description: 'Centralisation des journaux, interrogée en LogQL depuis Grafana. J\'y ai reconstitué la chronologie d\'un incident et branché mes règles de détection.'
   },
   // ── Game Dev ──
   {
@@ -152,6 +206,12 @@ export const TOOLS: Tool[] = [
     category: 'virtualization',
     description: 'Plateforme de conteneurs qui empaquette une application et ses dépendances pour la lancer partout à l\'identique. Utilisé avec Docker Compose pour la SAÉ 2.02.'
   },
+  {
+    name: 'Vagrant',
+    icon: <Container className="h-8 w-8" />,
+    category: 'virtualization',
+    description: 'Création de machines virtuelles décrites dans un fichier. J\'ai monté avec lui les quatre VM et le contrôleur de domaine d\'un SOC de formation.'
+  },
   // ── Développement ──
   {
     name: 'Visual Studio Code',
@@ -195,6 +255,30 @@ export const TOOLS: Tool[] = [
     category: 'development',
     description: 'Backend open-source basé sur PostgreSQL : base de données, authentification, stockage et fonctions. Il stocke les projets de ce portfolio.'
   },
+  {
+    name: 'Expo',
+    icon: <Code className="h-8 w-8" />,
+    category: 'development',
+    description: 'Plateforme pour créer des applications mobiles React Native pour iPhone et Android avec une seule base de code. Utilisée pour l\'application Parkîle.'
+  },
+  {
+    name: 'Ollama',
+    icon: <Braces className="h-8 w-8" />,
+    category: 'development',
+    description: 'Fait tourner des modèles de langage en local, sans envoyer de données à l\'extérieur. Base du copilote IA de mon parc de capteurs IoT.'
+  },
+  {
+    name: 'Streamlit',
+    icon: <Monitor className="h-8 w-8" />,
+    category: 'development',
+    description: 'Interfaces web en Python en quelques lignes. Utilisé pour l\'interface du copilote IA : parc, alertes, décisions et mesures.'
+  },
+  {
+    name: 'Remotion',
+    icon: <FileCode className="h-8 w-8" />,
+    category: 'development',
+    description: 'Création de vidéos en code avec React. J\'ai animé ainsi la vidéo de présentation de Parkîle, synchronisée avec la voix off.'
+  },
   // ── Serveurs ──
   {
     name: 'Apache',
@@ -208,6 +292,12 @@ export const TOOLS: Tool[] = [
     category: 'server',
     description: 'Serveur web haute performance et proxy inverse, excellent pour servir du contenu statique et équilibrer la charge.'
   },
+  {
+    name: 'PostgreSQL',
+    icon: <Database className="h-8 w-8" />,
+    category: 'server',
+    description: 'Base de données relationnelle. Je l\'ai administrée comme cible d\'un scénario d\'attaque, avec une tentative d\'exfiltration de table à détecter.'
+  },
   // ── Télécom ──
   {
     name: 'Asterisk',
@@ -220,6 +310,12 @@ export const TOOLS: Tool[] = [
     icon: <Radio className="h-8 w-8" />,
     category: 'telecom',
     description: 'Boîte à outils de radio logicielle : on assemble en blocs des chaînes de traitement du signal (modulation, filtrage, spectre). Utilisée pour mes TP SDR, dont un récepteur FM.'
+  },
+  {
+    name: 'MATLAB',
+    icon: <Radio className="h-8 w-8" />,
+    category: 'telecom',
+    description: 'Calcul scientifique, utilisé avec des radios logicielles ADALM-Pluto pour une liaison numérique complète : modulation QPSK, synchronisation et contrôle CRC.'
   },
   // ── Hardware ──
   {
@@ -277,5 +373,11 @@ export const TOOLS: Tool[] = [
     icon: <Gem className="h-8 w-8" />,
     category: 'tools',
     description: 'Application de notes en Markdown, reliées entre elles. Elle me sert à organiser mes cours et mes projets.'
+  },
+  {
+    name: 'Redmine',
+    icon: <ClipboardCheck className="h-8 w-8" />,
+    category: 'tools',
+    description: 'Gestion de tickets et de projets. Déployé comme outil de suivi d\'un SOC : sept alertes qualifiées, escaladées ou classées en faux positifs.'
   },
 ];

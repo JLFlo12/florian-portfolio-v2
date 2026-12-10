@@ -39,7 +39,7 @@ const ModulePanel = forwardRef<HTMLDivElement, Props>(({ module, focus, logos, o
     <div ref={ref} className="mod" data-module={module.id} role="region" aria-label={t(`home.station.modules.${module.id}`)}>
       <p className="mod__eyebrow">{categories} · {t('home.station.tools', { count: module.tools.length })}</p>
       <h3 className="mod__title">{t(`home.station.modules.${module.id}`)}</h3>
-      <ul className="mod__tools">
+      <ul className="mod__tools" data-many={module.tools.length > 10 || undefined} style={{ '--n': module.tools.length } as React.CSSProperties}>
         {module.tools.map((item, i) => (
           <li key={item.name} style={{ '--i': i } as React.CSSProperties}>
             <button

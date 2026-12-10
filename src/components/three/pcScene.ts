@@ -5,6 +5,9 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { GTAOPass } from 'three/examples/jsm/postprocessing/GTAOPass.js';
+import { Pass, FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { RectAreaLightUniformsLib } from 'three/examples/jsm/lights/RectAreaLightUniformsLib.js';
 import { gpuTier } from './webgl';
 
 /* ───────────────────────────────────────────────────────────────
@@ -36,7 +39,10 @@ const MODEL_URL = '/pc/ibm-5150.glb';
 const UNIT_WIDTH = 0.495;   // l'unité centrale d'un vrai IBM 5150 fait 49,5 cm de large : le modèle est mis à cette échelle
 const AZ0 = 0.62;    // de trois quarts, depuis la droite : le PC regarde sa phrase, à gauche
 const EL0 = 0.16;    // un peu d'en haut
-const SCREEN_LIGHT = 0.55;   // la lumière de l'écran allumé : la seule vraie lumière de la pièce (2026-11-27)
+const SCREEN_LIGHT = 1.35;   // la lumière de l'écran allumé : la seule vraie lumière de la pièce (2026-11-27 ; plus forte
+                             // le 2026-12-10 : « plus sombre, avec la lumière de l'écran qui sort et tape sur le clavier »)
+const GLOW_PANEL = 2.2;      // la même, venue de toute la surface du verre (lumière rectangulaire, 2026-12-10)
+const BEAM = 0.55;           // le faisceau visible dans la fumée, de l'écran au clavier
 
 const COLORS = { desk: 0x251f1a };
 
@@ -283,6 +289,141 @@ const MIST_FRAG = /* glsl */ `
     gl_FragColor = vec4(uColor * smoothstep(0.4, 0.9, n) * near * uK, 1.0);
   }`;
 
+/* ——— Le faisceau : la lumière de l'écran rendue visible par la fumée de la pièce, un cône tronqué du verre au clavier
+   (2026-12-10). Plus dense au cœur (là où on regarde à travers le plus de fumée), il s'éteint en s'éloignant de l'écran,
+   et des volutes de poussière y passent lentement. ——— */
+const BEAM_VERT = /* glsl */ `
+  uniform float uLen;
+  varying vec3 vN;
+  varying vec3 vV;
+  varying vec3 vW;
+  varying float vT;
+  varying float vA;
+  void main() {
+    vT = 0.5 - position.y / uLen;   // 0 contre le verre, 1 au bout
+    vA = atan(position.z, position.x);   // l'angle autour de l'axe : les rayons
+    vec4 w = modelMatrix * vec4(position, 1.0);
+    vW = w.xyz;
+    // en repère caméra : la normale passe par normalMatrix (le cône est étiré différemment en largeur et en hauteur)
+    vec4 mv = viewMatrix * w;
+    vN = normalize(normalMatrix * normal);
+    vV = -mv.xyz;
+    gl_Position = projectionMatrix * mv;
+  }`;
+const BEAM_FRAG = /* glsl */ `
+  uniform sampler2D uNoise;
+  uniform float uTime, uK;
+  uniform vec3 uColor;
+  varying vec3 vN;
+  varying vec3 vV;
+  varying vec3 vW;
+  varying float vT;
+  varying float vA;
+  void main() {
+    float facing = abs(dot(normalize(vN), normalize(vV)));
+    float body = pow(facing, 2.4);   // dense au cœur, les bords se perdent dans le noir
+    float along = smoothstep(0.04, 0.2, vT) * pow(clamp(1.0 - vT, 0.0, 1.0), 1.5);
+    // des rayons qui partent de l'écran (stries autour de l'axe, qui bougent à peine)
+    float rays = 0.55 + 0.9 * smoothstep(0.35, 0.8, texture2D(uNoise, vec2(vA * 0.55, uTime * 0.004)).r);
+    float n = texture2D(uNoise, vW.xz * 2.4 + vec2(uTime * 0.012, uTime * 0.007)).r;
+    float m = texture2D(uNoise, vW.xy * 1.7 + vec2(0.0, -uTime * 0.01)).g;
+    float dust = 0.45 + 1.1 * smoothstep(0.3, 0.9, n * 0.55 + m * 0.6);
+    gl_FragColor = vec4(uColor * body * along * dust * rays * uK, 1.0);
+  }`;
+
+/* ——— Le reflet d'objectif : la lumière de l'écran, captée par une vieille optique (2026-12-10, « flares »). Une traînée
+   horizontale (anamorphique), tirée des parties les plus vives de l'image (le bord de la planète, le nom) : elles sont
+   extraites en petit, puis étirées à l'horizontale en quatre passes de flou (pas de copies du texte) ; et quelques
+   reflets internes (des disques flous, ambrés) alignés sur l'axe écran → centre de l'image, qui glissent quand la
+   caméra bouge. Discret : il s'efface quand on s'approche de l'écran. ——— */
+const QUAD_VERT = 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }';
+class FlarePass extends Pass {
+  k = 0;
+  src = new THREE.Vector2(0.5, 0.5);
+  private a = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, depthBuffer: false });
+  private b = this.a.clone();
+  private quad = new FullScreenQuad();
+  private bright = new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: null }, uTexel: { value: new THREE.Vector2() }, uThr: { value: 1.05 } },
+    vertexShader: QUAD_VERT,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse; uniform vec2 uTexel; uniform float uThr; varying vec2 vUv;
+      vec3 pick(vec2 o) { vec3 c = texture2D(tDiffuse, vUv + o * uTexel).rgb; float l = max(c.r, max(c.g, c.b)); return c * smoothstep(uThr, uThr * 2.4, l); }
+      void main() { gl_FragColor = vec4((pick(vec2(-1., -1.)) + pick(vec2(1., -1.)) + pick(vec2(-1., 1.)) + pick(vec2(1., 1.))) * .25, 1.); }`,
+    depthTest: false, depthWrite: false,
+  });
+  private blur = new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: null }, uStep: { value: 1 }, uTexel: { value: new THREE.Vector2() } },
+    vertexShader: QUAD_VERT,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse; uniform float uStep; uniform vec2 uTexel; varying vec2 vUv;
+      void main() {
+        vec3 c = vec3(0.); float ws = 0.;
+        for (int i = -4; i <= 4; i++) { float w = exp(-float(i * i) / 9.); c += texture2D(tDiffuse, vUv + vec2(float(i) * uStep * uTexel.x, 0.)).rgb * w; ws += w; }
+        gl_FragColor = vec4(c / ws, 1.);
+      }`,
+    depthTest: false, depthWrite: false,
+  });
+  private comp = new THREE.ShaderMaterial({
+    uniforms: { tDiffuse: { value: null }, tStreak: { value: null }, uSrc: { value: this.src }, uK: { value: 0 }, uAspect: { value: 1 } },
+    vertexShader: QUAD_VERT,
+    fragmentShader: /* glsl */ `
+      uniform sampler2D tDiffuse, tStreak; uniform vec2 uSrc; uniform float uK, uAspect; varying vec2 vUv;
+      // un reflet interne : un disque flou au bord un peu plus vif
+      float ghost(vec2 c, float r) {
+        float d = length((vUv - c) * vec2(uAspect, 1.)) / r;
+        return (1. - smoothstep(.55, 1., d)) * (.55 + .45 * smoothstep(.35, .95, d));
+      }
+      void main() {
+        vec3 base = texture2D(tDiffuse, vUv).rgb;
+        vec3 streak = texture2D(tStreak, vUv).rgb * vec3(1., .6, .32);
+        vec2 axis = vec2(.5) - uSrc;
+        vec3 g = vec3(1., .55, .25) * ghost(uSrc + axis * .62, .03) * .035
+               + vec3(1., .7, .42) * ghost(uSrc + axis * 1.32, .07) * .022
+               + vec3(.85, .5, .3) * ghost(uSrc + axis * 1.7, .02) * .045
+               + vec3(1., .62, .36) * ghost(uSrc + axis * 2.15, .11) * .014;
+        gl_FragColor = vec4(base + (streak * .45 + g * .7) * uK, 1.);
+      }`,
+    depthTest: false, depthWrite: false,
+  });
+  setSize(w: number, h: number) {
+    this.a.setSize(Math.max(1, w >> 2), Math.max(1, h >> 3));
+    this.b.setSize(Math.max(1, w >> 2), Math.max(1, h >> 3));
+    this.comp.uniforms.uAspect.value = w / Math.max(1, h);
+  }
+  render(renderer: THREE.WebGLRenderer, writeBuffer: THREE.WebGLRenderTarget, readBuffer: THREE.WebGLRenderTarget) {
+    const texel = new THREE.Vector2(1 / readBuffer.width, 1 / readBuffer.height);
+    // les parties vives, en petit
+    this.bright.uniforms.tDiffuse.value = readBuffer.texture;
+    this.bright.uniforms.uTexel.value.copy(texel).multiplyScalar(2);
+    this.quad.material = this.bright;
+    renderer.setRenderTarget(this.a);
+    this.quad.render(renderer);
+    // étirées à l'horizontale : pas de 1, 3, 9 puis 27 pixels (en petit)
+    this.blur.uniforms.uTexel.value.set(1 / this.a.width, 1 / this.a.height);
+    this.quad.material = this.blur;
+    let from = this.a, to = this.b;
+    for (const step of [1, 3, 9, 27]) {
+      this.blur.uniforms.tDiffuse.value = from.texture;
+      this.blur.uniforms.uStep.value = step;
+      renderer.setRenderTarget(to);
+      this.quad.render(renderer);
+      [from, to] = [to, from];
+    }
+    // sur l'image
+    this.comp.uniforms.tDiffuse.value = readBuffer.texture;
+    this.comp.uniforms.tStreak.value = from.texture;
+    this.comp.uniforms.uK.value = this.k;
+    this.quad.material = this.comp;
+    renderer.setRenderTarget(this.renderToScreen ? null : writeBuffer);
+    this.quad.render(renderer);
+  }
+  dispose() {
+    this.a.dispose(); this.b.dispose(); this.quad.dispose();
+    this.bright.dispose(); this.blur.dispose(); this.comp.dispose();
+  }
+}
+
 /* ——— La cassette : la bande flotte (chaque bande de pixels glisse un peu de côté, une douzaine de fois par seconde), la
    couleur bave (le rouge traîne à droite, le bleu à gauche : la chrominance floue du VHS), un peu de bruit en couleur.
    Rien qui roule, pas de bande blanche (refusés sur le site le 2026-11-26). Les lignes de balayage et le grain sont en
@@ -360,12 +501,23 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
   room.dispose();
   pmrem.dispose();
   scene.environment = env.texture;
-  scene.environmentIntensity = 0.015;
+  scene.environmentIntensity = 0.006;
 
   /* ——— Image : le rendu (en haute dynamique), le halo des parties les plus lumineuses (l'écran, le voyant), puis la
      cassette VHS, qui fait aussi la mise en couleurs de l'écran du visiteur ——— */
   const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: 4 }));
   composer.addPass(new RenderPass(scene, camera));
+  // occlusion ambiante (2026-12-10) : les recoins s'assombrissent (sous l'écran, entre les touches, le pied du PC sur le
+  // bureau, le câble) ; sauf sur puce intégrée (une passe de plus sur toute l'image)
+  const ao = low ? null : new GTAOPass(scene, camera, 1, 1);
+  if (ao) {
+    ao.updateGtaoMaterial({ radius: 0.09, distanceExponent: 1.6, thickness: 0.6, scale: 1.25, samples: 12, distanceFallOff: 1 });
+    ao.updatePdMaterial({ radius: 5, rings: 2, samples: 12 });
+    ao.blendIntensity = 0.95;
+    composer.addPass(ao);
+  }
+  const flare = new FlarePass();
+  composer.addPass(flare);
   const bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.55, 0.45, 1);
   if (low) {   // puce intégrée : le halo calculé à demi-résolution (il est flou, ça ne se voit pas)
     const setSize = bloom.setSize.bind(bloom);
@@ -385,8 +537,21 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
      et le bas, qui décroît doucement : il éclaire le clavier, l'avant du socle et le bureau devant ; le cadre de l'écran
      reste dans l'ombre) ; une lampe à peine allumée en haut pour la forme du PC, un contre-jour qui détache les bords ——— */
   const screenLight = new THREE.SpotLight(0xffb27a, SCREEN_LIGHT, 1.8, 1.2, 1, 1.4);
+  // ses ombres (2026-12-10) : les touches et le clavier portent leur ombre vers l'avant, le socle sur le bureau
+  screenLight.castShadow = true;
+  screenLight.shadow.mapSize.set(low ? 512 : 1024, low ? 512 : 1024);
+  screenLight.shadow.camera.near = 0.02;
+  screenLight.shadow.camera.far = 1.9;
+  screenLight.shadow.bias = -0.0006;
+  screenLight.shadow.normalBias = 0.006;
+  screenLight.shadow.radius = 4;
   scene.add(screenLight, screenLight.target);
-  const key = new THREE.SpotLight(0xfff3e6, 0.7, 0, 0.32, 1, 2);   // à peine : la forme du PC dans le noir
+  // la surface de l'écran elle-même, comme source (une lumière rectangulaire de sa taille) : sa lumière est douce, elle
+  // se reflète en rectangle flou sur le plastique et le bureau, et elle éclaire le rebord du cadre autour du verre
+  RectAreaLightUniformsLib.init();
+  const glowPanel = new THREE.RectAreaLight(0xffa868, 0, 0.25, 0.18);
+  scene.add(glowPanel);
+  const key = new THREE.SpotLight(0xfff3e6, 0.08, 0, 0.32, 1, 2);   // presque rien : la forme du PC, devinée dans le noir
   key.position.set(-0.85, 2.6, 1.15);
   key.target.position.set(0, 0.12, -0.05);
   key.castShadow = true;
@@ -397,10 +562,10 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
   key.shadow.normalBias = 0.012;
   key.shadow.radius = 3;
   scene.add(key, key.target);
-  const rim = new THREE.DirectionalLight(0xffc49a, 0.9);
+  const rim = new THREE.DirectionalLight(0xffc49a, 0.12);
   rim.position.set(0.4, 0.9, -1.8);   // de derrière : les arêtes du haut s'allument, le flanc vu reste sombre
   scene.add(rim);
-  scene.add(new THREE.HemisphereLight(0x2f2b27, 0x040303, 0.035));
+  scene.add(new THREE.HemisphereLight(0x2f2b27, 0x040303, 0.01));
 
   /* ——— Le PC : le vrai modèle, mis à l'échelle et posé sur le bureau ; son verre reçoit l'écran cathodique ——— */
   const pc = new THREE.Group();
@@ -497,8 +662,36 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
       AZ_END = Math.atan2(N.x, N.z);
       EL_END = Math.asin(THREE.MathUtils.clamp(N.y, -1, 1));
     }
+    // le clavier : là où la lumière de l'écran tombe
+    const kbObj = model.getObjectByName('Teclado');
+    const kb = kbObj ? new THREE.Box3().setFromObject(kbObj) : null;
+    const kbTop = kb ? new THREE.Vector3((kb.min.x + kb.max.x) / 2, kb.max.y, (kb.min.z + kb.max.z) / 2) : S.clone().addScaledVector(N, 0.5).add(new THREE.Vector3(0, -0.3, 0));
+    const kbHalf = kb ? (kb.max.x - kb.min.x) / 2 : 0.25;
     screenLight.position.copy(S).addScaledVector(N, 0.02);
-    screenLight.target.position.copy(S).addScaledVector(N, 0.5).add(new THREE.Vector3(0, -0.3, 0));
+    // le faisceau : un cône tronqué du verre (sa taille) au clavier (sa largeur), un peu au-delà ; section arrondie
+    {
+      const D = kbTop.clone().sub(S);
+      const L = D.length() * 1.2;
+      D.normalize();
+      const hw = VIS.w / 0.9 / 2, hh = VIS.h / 0.9 / 2;
+      const spread = 1 + ((kbHalf * 0.92) / hw - 1) * 1.2;
+      beam.geometry.dispose();
+      beam.geometry = new THREE.CylinderGeometry(1, spread, L, 48, 1, true);
+      beamMat.uniforms.uLen.value = L;
+      const ax = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), N).normalize();   // la droite de l'écran
+      const yAxis = D.clone().negate();
+      const xAxis = ax.clone().addScaledVector(yAxis, -ax.dot(yAxis)).normalize();
+      const zAxis = new THREE.Vector3().crossVectors(xAxis, yAxis).normalize();
+      beam.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
+      beam.scale.set(hw, 1, hh);
+      beam.position.copy(S).addScaledVector(N, 0.006).addScaledVector(D, L / 2);
+      beam.visible = true;
+    }
+    glowPanel.position.copy(S).addScaledVector(N, 0.004);
+    glowPanel.lookAt(glowPanel.position.clone().add(N));
+    glowPanel.width = VIS.w / 0.9;
+    glowPanel.height = VIS.h / 0.9;
+    screenLight.target.position.copy(kbTop);
     key.target.position.copy(T0);
     fit();
     renderer.shadowMap.needsUpdate = true;
@@ -531,8 +724,8 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
     uniforms: {
       uNoise: { value: noise },
       uTime: { value: 0 },
-      uColor: { value: new THREE.Vector3(0.016, 0.014, 0.015) },
-      uWarm: { value: new THREE.Vector3(0.04, 0.024, 0.015) },
+      uColor: { value: new THREE.Vector3(0.007, 0.006, 0.0065) },
+      uWarm: { value: new THREE.Vector3(0.018, 0.011, 0.007) },
       uGlowDir: { value: new THREE.Vector3(-0.5, 0.18, -0.85).normalize() },   // derrière le PC, vu de la caméra de départ
     },
     vertexShader: SMOKE_VERT, fragmentShader: SMOKE_FRAG,
@@ -549,6 +742,16 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
   const mist = new THREE.Mesh(new THREE.PlaneGeometry(6, 6).rotateX(-Math.PI / 2), mistMat);
   mist.position.y = 0.012;
   scene.add(mist);
+  // le faisceau (placé et orienté une fois le modèle chargé : du verre vers le clavier)
+  const beamMat = new THREE.ShaderMaterial({
+    uniforms: { uNoise: { value: noise }, uTime: { value: 0 }, uK: { value: 0 }, uLen: { value: 1 }, uColor: { value: new THREE.Color(0xffa45e) } },
+    vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG,
+    side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+  });
+  const beam = new THREE.Mesh(new THREE.BufferGeometry(), beamMat);
+  beam.visible = false;
+  beam.renderOrder = 2;
+  scene.add(beam);
 
   // la poussière
   const DUST_N = low ? 60 : 100;
@@ -696,6 +899,10 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
     camera.setViewOffset(W, H, offX * W * o, offY * H * o, W, H);
   };
 
+  const probe = new THREE.Vector3();
+  const facing = new THREE.Vector3();
+  let devFlareOff = false;   // essais (développement) : le reflet coupé
+
   /* ——— Boucle ——— */
   let raf = 0, last = 0, first = false, entered = false, direct = false;
   const enter = () => {
@@ -730,7 +937,18 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
     u.uPower.value = power;
     u.uRefl.value = 1 - smooth((prog - 0.7) / 0.25);
     screenLight.intensity = SCREEN_LIGHT * power;
+    glowPanel.intensity = GLOW_PANEL * power;
+    // le reflet d'objectif : la position de l'écran dans l'image ; plus fort quand l'écran regarde la caméra, effacé
+    // quand on s'en approche (l'écran remplit alors l'image)
+    probe.copy(S).project(camera);
+    flare.src.set(probe.x * 0.5 + 0.5, probe.y * 0.5 + 0.5);
+    facing.copy(camera.position).sub(S).normalize();
+    flare.k = power * smooth(facing.dot(N) / 0.7) * (1 - smooth((prog - 0.12) / 0.33));
+    if (!devFlareOff) flare.enabled = flare.k > 0.002;
     mistMat.uniforms.uK.value = power;
+    // face à l'écran, on regarde dans l'axe du faisceau : il voilerait tout le bas de l'image ; il s'atténue à l'approche
+    beamMat.uniforms.uK.value = BEAM * power * (1 - 0.7 * smooth((prog - 0.06) / 0.3));
+    beamMat.uniforms.uTime.value = time;
     dustMat.uniforms.uTime.value = time;
     smokeMat.uniforms.uTime.value = time;
     mistMat.uniforms.uTime.value = time;
@@ -758,8 +976,12 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
       at: (p: number) => { tween = null; goal = midP = prog = clamp01(p); },
       lock: (fast = false) => lock(fast),
       state: () => ({ prog, goal, tween: !!tween, d0, dEnd }),
-      fx: (o: { bloom?: boolean; vhs?: boolean; smoke?: boolean; mist?: boolean; light?: boolean; dust?: boolean; direct?: boolean }) => {
+      fx: (o: { bloom?: boolean; vhs?: boolean; smoke?: boolean; mist?: boolean; light?: boolean; dust?: boolean; direct?: boolean; ao?: boolean; flare?: boolean; panel?: boolean; beam?: boolean }) => {
         if (o.direct !== undefined) direct = o.direct;
+        if (o.ao !== undefined && ao) ao.enabled = o.ao;
+        if (o.flare !== undefined) { devFlareOff = !o.flare; flare.enabled = o.flare; }
+        if (o.panel !== undefined) glowPanel.visible = o.panel;
+        if (o.beam !== undefined) beam.visible = o.beam;
         if (o.bloom !== undefined) bloom.enabled = o.bloom;
         if (o.vhs !== undefined) vhs.enabled = o.vhs;
         if (o.smoke !== undefined) smoke.visible = o.smoke;
@@ -797,6 +1019,8 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
       noise.dispose();
       env.dispose();
       bloom.dispose();
+      ao?.dispose();
+      flare.dispose();
       vhs.dispose();
       composer.dispose();
       renderer.dispose();

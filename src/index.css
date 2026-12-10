@@ -1560,7 +1560,7 @@
 .pc-intro canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 /* les bords de la pièce tombent dans le noir ; le vignettage s'en va quand on entre dans l'écran. Ce qui suit l'avancée
    (vignettage, phrase : décalage, opacité, flou) est posé en JS par fx/PcIntro, sans variable CSS héritée. */
-.pc-intro__vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 72% 74% at 54% 48%, transparent 46%, rgb(0 0 0 / .72) 100%); }
+.pc-intro__vignette { position: absolute; inset: 0; pointer-events: none; background: radial-gradient(ellipse 70% 72% at 58% 52%, transparent 38%, rgb(0 0 0 / .88) 100%); }
 .pc-intro__copy {
   position: absolute; left: 7vw; top: 50%; max-width: 56vw; pointer-events: none;
   transform: translateY(-52%); will-change: translate, opacity, filter;

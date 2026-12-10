@@ -2,79 +2,47 @@ import { useId } from 'react';
 import { prefersReducedMotion } from '@/lib/motion';
 
 /* ───────────────────────────────────────────────────────────────
-   Logo : un F penché posé sur un globe filaire relié en réseau
-   (reprend l'emblème d'origine du portfolio, redessiné en vectoriel).
-   - les méridiens tournent lentement (le globe a l'air de pivoter) ;
-   - un "paquet" circule entre les nœuds du réseau ;
-   - le F est détaché des lignes par un fin liseré transparent (masque).
-   Couleur du globe = currentColor (orange via text-primary).
+   Logo : un trou noir (2026-12-10, d'après le dessin de Florian ; remplace le F sur le globe en réseau).
+   Disque noir et son anneau de lumière blanc, disque de matière orange incliné qui passe devant, et derrière lui la
+   lumière déviée tout autour (bandes en forme de lentille, tracés lissés en courbes de Bézier).
+   Animation discrète : un reflet glisse le long du disque et l'anneau blanc respire ; rien si les animations sont
+   réduites. Couleurs fixes (lisible sur fond sombre comme clair). Même dessin : public/favicon.svg.
    ─────────────────────────────────────────────────────────────── */
 
-const F_PATH = 'M7.5 42.5V7H44l-4.4 6.8H14.5v6.7h17l-4.2 6.5H14.5v15.5Z';
-const CX = 27, CY = 25.5, R = 17.5;
-
-// Nœuds du réseau [x, y, rayon, orange ?]
-const NODES: [number, number, number, boolean][] = [
-  [33, 11.5, 1.2, false], [39.5, 19.5, 1.9, false], [44, 15.5, 1.4, true],
-  [35.5, 29, 1.2, false], [42.5, 31.5, 1.6, true], [30, 37.5, 1.2, false], [37.5, 41, 1.8, true],
-];
-const LINKS: [number, number][] = [[0, 1], [1, 2], [1, 3], [3, 4], [3, 5], [5, 6], [4, 6]];
-const PACKET = 'M39.5 19.5L35.5 29L30 37.5L37.5 41L42.5 31.5L35.5 29L39.5 19.5';
+const LINE1 = 'M0.40 24.00C0.40 19.40 6.32 18.71 12.22 17.20A13.6 13.6 0 0 1 35.78 17.20C41.68 18.71 47.60 19.40 47.60 24.00C47.60 28.60 41.68 29.29 35.78 30.80A13.6 13.6 0 0 1 12.22 30.80C6.32 29.29 0.40 28.60 0.40 24.00ZM1.10 24.00C1.10 19.90 7.10 19.29 12.74 17.50A13.0 13.0 0 0 1 35.26 17.50C40.90 19.29 46.90 19.90 46.90 24.00C46.90 28.10 40.90 28.71 35.26 30.50A13.0 13.0 0 0 1 12.74 30.50C7.10 28.71 1.10 28.10 1.10 24.00Z';
+const LINE2 = 'M1.80 24.00C1.80 20.30 7.88 19.75 13.26 17.80A12.4 12.4 0 0 1 34.74 17.80C40.12 19.75 46.20 20.30 46.20 24.00C46.20 27.70 40.12 28.25 34.74 30.20A12.4 12.4 0 0 1 13.26 30.20C7.88 28.25 1.80 27.70 1.80 24.00ZM2.40 24.00C2.40 20.70 8.53 20.21 13.69 18.05A11.9 11.9 0 0 1 34.31 18.05C39.47 20.21 45.60 20.70 45.60 24.00C45.60 27.30 39.47 27.79 34.31 29.95A11.9 11.9 0 0 1 13.69 29.95C8.53 27.79 2.40 27.30 2.40 24.00Z';
+const BAND1 = 'M3.00 24.00C3.00 20.90 9.18 20.43 14.13 18.30A11.4 11.4 0 0 1 33.87 18.30C38.82 20.43 45.00 20.90 45.00 24.00C45.00 27.10 38.82 27.57 33.87 29.70A11.4 11.4 0 0 1 14.13 29.70C9.18 27.57 3.00 27.10 3.00 24.00Z';
+const BAND2 = 'M4.10 24.00C4.10 21.40 10.09 21.01 14.73 18.65A10.7 10.7 0 0 1 33.27 18.65C37.91 21.01 43.90 21.40 43.90 24.00C43.90 26.60 37.91 26.99 33.27 29.35A10.7 10.7 0 0 1 14.73 29.35C10.09 26.99 4.10 26.60 4.10 24.00Z';
+const BACK = 'M7.6 24.8A16.4 3.1 0 0 1 40.4 24.8';    // moitié arrière du disque (cachée par le trou noir)
+const FRONT = 'M7.6 24.8A16.4 3.1 0 0 0 40.4 24.8';   // moitié avant, devant le trou noir
+const GLINT = 'M10.2 25.1A13.8 2.2 0 0 0 37.8 25.1';
 
 const Logo = ({ size = 40, className = '' }: { size?: number; className?: string }) => {
   const uid = `lg${useId().replace(/[^a-zA-Z0-9]/g, '')}`;
   const animate = !prefersReducedMotion();
-  const spline = { calcMode: 'spline', keyTimes: '0;.5;1', keySplines: '.45 0 .55 1;.45 0 .55 1' };
-
   return (
     <svg width={size} height={size} viewBox="0 0 48 48" className={`flex-none overflow-visible ${className}`} aria-hidden="true">
       <defs>
-        <linearGradient id={`${uid}f`} x1="0" y1="0" x2=".7" y2="1">
-          <stop offset="0" stopColor="#ffa35c" />
-          <stop offset=".5" stopColor="#ff6a1f" />
-          <stop offset="1" stopColor="#e2480c" />
+        <linearGradient id={`${uid}g`} x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#fff" stopOpacity=".15" />
+          <stop offset=".5" stopColor="#fff" />
+          <stop offset="1" stopColor="#fff" stopOpacity=".15" />
+          {animate && <animateTransform attributeName="gradientTransform" type="translate" values="-1 0;1 0" dur="4.5s" repeatCount="indefinite" />}
         </linearGradient>
-        <mask id={`${uid}m`} maskUnits="userSpaceOnUse" x="-2" y="-2" width="52" height="52">
-          <rect x="-2" y="-2" width="52" height="52" fill="#fff" />
-          <path d={F_PATH} fill="#000" stroke="#000" strokeWidth="3.4" strokeLinejoin="round" />
-        </mask>
       </defs>
-
-      <g mask={`url(#${uid}m)`}>
-        {/* Globe filaire, légèrement incliné */}
-        <g transform={`rotate(-16 ${CX} ${CY})`} fill="none" stroke="currentColor" strokeWidth=".9">
-          <circle cx={CX} cy={CY} r={R} strokeWidth="1.1" opacity=".9" />
-          <ellipse cx={CX} cy={CY} rx={R} ry={R * 0.3} opacity=".55" />
-          <ellipse cx={CX} cy={CY - R * 0.55} rx={R * 0.835} ry={R * 0.25} opacity=".4" />
-          <ellipse cx={CX} cy={CY + R * 0.55} rx={R * 0.835} ry={R * 0.25} opacity=".4" />
-          {[0, 1, 2].map((i) => (
-            <ellipse key={i} cx={CX} cy={CY} rx={[R * 0.35, R * 0.75, R * 0.95][i]} ry={R} opacity=".5">
-              {animate && <animate attributeName="rx" values={`${R};0;${R}`} dur="9s" begin={`${-3 * i - 1.5}s`} repeatCount="indefinite" {...spline} />}
-            </ellipse>
-          ))}
-        </g>
-
-        {/* Réseau */}
-        <g style={{ stroke: 'hsl(var(--foreground) / .5)' }} strokeWidth=".7">
-          {LINKS.map(([a, b]) => (
-            <line key={`${a}-${b}`} x1={NODES[a][0]} y1={NODES[a][1]} x2={NODES[b][0]} y2={NODES[b][1]} />
-          ))}
-        </g>
-        {NODES.map(([x, y, r, orange], i) => (
-          <circle key={i} cx={x} cy={y} r={r} fill={orange ? 'currentColor' : undefined} style={orange ? undefined : { fill: 'hsl(var(--foreground))' }}>
-            {animate && i % 3 === 1 && <animate attributeName="opacity" values="1;.35;1" dur="2.6s" begin={`${-i * 0.7}s`} repeatCount="indefinite" />}
-          </circle>
-        ))}
-        {animate && (
-          <circle r=".95" fill="currentColor">
-            <animateMotion path={PACKET} dur="6s" repeatCount="indefinite" />
-          </circle>
-        )}
+      <g transform="rotate(-17 24 24)">
+        <path d={LINE1} fill="#ff6a1f" fillRule="evenodd" opacity=".85" />
+        <path d={LINE2} fill="#ff6a1f" fillRule="evenodd" />
+        <path d={BAND1} fill="#d9480f" />
+        <path d={BAND2} fill="#ff6a1f" />
+        <path d={BACK} fill="none" stroke="#e2480c" strokeWidth="2.6" />
+        <circle cx="24" cy="24" r="9.6" fill="#000" />
+        <circle cx="24" cy="24" r="8.6" fill="none" stroke="#fff" strokeWidth=".5">
+          {animate && <animate attributeName="stroke-opacity" values="1;.55;1" dur="3.2s" repeatCount="indefinite" />}
+        </circle>
+        <path d={FRONT} fill="none" stroke="#ff6a1f" strokeWidth="2.9" strokeLinecap="round" />
+        <path d={GLINT} fill="none" stroke={animate ? `url(#${uid}g)` : '#fff'} strokeWidth=".5" strokeLinecap="round" />
       </g>
-
-      {/* Le F */}
-      <path d={F_PATH} fill={`url(#${uid}f)`} />
-      <path d="M7.5 7H44l-.6.9H7.5Z" fill="#fff" opacity=".35" />
     </svg>
   );
 };

@@ -56,6 +56,8 @@ const RAMP_IN = 0.13;      // accélération : part du défilement
 const RAMP_OUT = 0.15;     // freinage
 const DWELL = 0.7;         // ralentissement à chaque étape (0 : aucun ; 1 : arrêt)
 const DWELL_W = 7;         // sur quelle longueur de chemin (unités)
+const LOOP_SLOW = 0.6;     // dans une boucle, l'étoile va 2,5 fois moins vite
+const LOOP_EASE = 3;       // elle y entre et en sort en douceur (unités de chemin)
 const DWELL_AT = -2;       // centré juste avant l'étape (son texte est allumé, à bonne distance)
 
 const PER = 28;            // échantillons par segment
@@ -90,9 +92,13 @@ export function buildParcours3(tall: boolean): Parcours3 {
   const lat = tall ? 0.55 : 1;
   const pts: V3[] = [];
   const stepAt: number[] = [];
+  const loopAt: [number, number][] = [];   // premier et dernier point de chaque boucle
   for (const w of WAY) {
-    if ('spiral' in w) spiral([w.spiral[0] * lat, w.spiral[1], w.spiral[2]], w.r * (tall ? 0.8 : 1), w.len, w.dir).forEach((p) => pts.push(p));
-    else {
+    if ('spiral' in w) {
+      const first = pts.length;
+      spiral([w.spiral[0] * lat, w.spiral[1], w.spiral[2]], w.r * (tall ? 0.8 : 1), w.len, w.dir).forEach((p) => pts.push(p));
+      loopAt.push([first, pts.length - 1]);
+    } else {
       if (w.step !== undefined) stepAt[w.step] = pts.length;
       pts.push([w.p[0] * lat, w.p[1], w.p[2]]);
     }
@@ -123,14 +129,17 @@ export function buildParcours3(tall: boolean): Parcours3 {
     atPoint.push(len);
   }
   const stepLen = stepAt.map((i) => atPoint[i]);
+  const loops = loopAt.map(([a, b]) => [atPoint[a], atPoint[b]]);
 
-  // Vitesse le long du chemin : plus lente autour de chaque étape. Temps nécessaire pour parcourir chaque longueur…
+  // Vitesse le long du chemin : plus lente autour de chaque étape et dans les boucles (l'étoile y tourne près de la
+  // caméra : à la même vitesse, elle passerait trop vite à l'écran). Temps nécessaire pour parcourir chaque longueur…
   const M = 2048;
   const time = new Float32Array(M + 1);
   for (let i = 1; i <= M; i++) {
     const L = (i / M) * len;
     let v = 1;
     for (const s of stepLen) v -= DWELL * Math.exp(-(((L - s - DWELL_AT) / DWELL_W) ** 2));
+    for (const [a, b] of loops) v -= LOOP_SLOW * smooth((L - a + LOOP_EASE) / (2 * LOOP_EASE)) * smooth((b + LOOP_EASE - L) / (2 * LOOP_EASE));
     time[i] = time[i - 1] + 1 / Math.max(v, 0.2);
   }
   // … et départ arrêté, freinage à l'arrivée : la vitesse monte et descend en douceur (défilement → temps)

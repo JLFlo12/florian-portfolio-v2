@@ -11,7 +11,7 @@
    ─────────────────────────────────────────────────────────────── */
 
 const PARCOURS_AT = 18;     // le chemin commence : la station s'est effacée
-const PARCOURS_VH = 540;    // le travelling : 5,4 hauteurs d'écran (270 puis 420 le 2026-12-10 : « trop rapide », « encore un peu plus lent »)
+const PARCOURS_VH = 640;    // le travelling : 6,4 hauteurs d'écran (270, 420, puis 540 le 2026-12-10 : « trop rapide », « encore un peu plus lent » ; + 19 % pour les boucles ralenties)
 
 /** Les mains (vh) : elles entrent quand l'étoile est revenue au milieu. Leur séquence (CreationScene) dure 9,4 temps :
  *  1,4 pour entrer, puis elles se cherchent ; elles se séparent à 6,4 et sont parties 2,75 temps plus tard. */

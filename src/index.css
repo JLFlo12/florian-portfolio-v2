@@ -1704,10 +1704,11 @@ html.gpu-low .pc-intro__vhs::after { animation: none; mix-blend-mode: normal; op
    rien ne clignote (bande fixe depuis le 2026-11-27). */
 .vhs { position: fixed; inset: 0; z-index: 91; pointer-events: none; overflow: hidden; }
 .vhs::before {
-  content: ""; position: absolute; inset: 0; z-index: 1; opacity: .85; transition: opacity .5s var(--ease-out);
-  background: repeating-linear-gradient(to bottom, rgb(0 0 0 / .3) 0 1px, transparent 1px 3px);
+  content: ""; position: absolute; inset: 0; z-index: 1; opacity: 0; transition: opacity .5s var(--ease-out);
+  background: repeating-linear-gradient(to bottom, rgb(0 0 0 / .22) 0 1px, transparent 1px 3px);
 }
-html.is-vhs .vhs::before, html.is-loading .vhs::before { opacity: 1; transition-duration: .08s; }
+/* 2026-12-10 « réduit l'effet VHS » / « enlève ça » (lignes sur les images) : plus de lignes au repos, seulement aux passages */
+html.is-vhs .vhs::before, html.is-loading .vhs::before { opacity: .7; transition-duration: .08s; }
 .vhs__tape { position: absolute; inset: 0; backdrop-filter: url(#vhs-tape); }
 html.is-vhs .vhs__tape { backdrop-filter: url(#vhs-tape-hard); }
 /* Écran cathodique (CrtScreen) : coins du tube arrondis et sombres, image assombrie vers eux, et bombée dans les coins
@@ -1730,7 +1731,7 @@ html:not(.vhs-tape).is-vhs body, html:not(.vhs-tape).is-loading body { text-shad
 /* grain de la cassette : il saute d'une place à l'autre 8 fois par seconde (transform seul) */
 :root { --grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"); }
 .grain {
-  position: fixed; inset: -60px; z-index: 90; pointer-events: none; opacity: .09; mix-blend-mode: overlay; transition: opacity .5s;
+  position: fixed; inset: -60px; z-index: 90; pointer-events: none; opacity: .06; mix-blend-mode: overlay; transition: opacity .5s;
   background-image: var(--grain);
   animation: grain-jump 1s steps(8) infinite; will-change: transform;
 }

@@ -1,12 +1,12 @@
 /* ───────────────────────────────────────────────────────────────
    Les projets de l'accueil, sortis de l'étincelle entre les deux mains (creation/ProjectsList.tsx). Le projet est le
    sujet : son titre en grand ; la compétence qu'il montre n'est qu'une étiquette, avec une phrase et les outils.
-   Couverture : public/thumbs/<thumb>-*.webp ; le lien vers la page du projet est retrouvé par cette couverture dans la
+   Couverture : public/thumbs/<thumb>-*.webp (photos Unsplash, crédits dans data/legal.ts) ; le lien vers la page du projet est retrouvé par cette couverture dans la
    liste des projets (base de données). Titres courts : ceux de la base sont trop longs pour une ligne.
    ─────────────────────────────────────────────────────────────── */
 
 type Text = { fr: string; en: string };
-/** cover : image de l'accueil (sinon la couverture du projet) ; série générée, même direction artistique pour tous */
+/** cover : image de l'accueil (sinon la couverture du projet) ; photos Unsplash, même étalonnage pour toutes */
 export interface ShowcaseProject { thumb: string; cover?: string; title: Text; skill: Text; text: Text; tags: string[] }
 
 export const SHOWCASE: ShowcaseProject[] = [

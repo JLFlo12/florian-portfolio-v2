@@ -27,7 +27,7 @@ const tapeWanted = () => {
 // Comme sur une cassette, la luminosité reste nette et seule la couleur bave : floutée en largeur (smear), un peu
 // glissée à droite (shift), puis recollée sur l'image nette en mode « color ». Couleurs légèrement délavées (sat).
 const FILTERS = [
-  { id: 'vhs-tape', smear: 2.2, shift: 1, sat: 0.9, wobble: 0.6 },
+  { id: 'vhs-tape', smear: 1.4, shift: 0.6, sat: 0.95, wobble: 0.3 },
   { id: 'vhs-tape-hard', smear: 4.5, shift: 2.5, sat: 0.8, wobble: 2.5 },
 ];
 

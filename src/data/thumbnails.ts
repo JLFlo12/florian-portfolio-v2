@@ -21,7 +21,7 @@ const LOCAL: Record<string, string> = {
 };
 
 const LARGE = '-1600.webp';
-/** Couvertures de la même série (même lumière, même fond : public/thumbs/showcase) : préférées aux anciennes, qui
+/** Couvertures de la même série (photos Unsplash, même étalonnage : public/thumbs/showcase) : préférées aux anciennes, qui
  *  mélangeaient captures et illustrations à icônes */
 const SERIES = new Set(['wifi', 'integratif', 'hygiene', 'supervision', 'suivi', 'cns', 'led']);
 

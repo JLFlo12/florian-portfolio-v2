@@ -65,6 +65,8 @@ export type BootOptions = {
   now: () => number;
   raf: (cb: () => void) => unknown;
   onFirstFrame?: () => void;
+  /** bruitages (lib/bootAudio) : allumage, ligne, « OK », touche tapée, prêt, extinction */
+  onSfx?: (e: import('./bootAudio').Sfx) => void;
   /** début de l'extinction : le site (ou l'intro) peut démarrer derrière */
   onOff: () => void;
   /** l'écran est éteint */
@@ -93,6 +95,8 @@ export function startBoot(screen: Canvas, opts: BootOptions) {
   let speed = 1;
   let lastKey = '';
   let tapped = !opts.waitTap;   // le clic qui ouvre le site (déjà là si on n'attend pas)
+  let typedSfx = 0;   // lettres de la commande déjà « tapées » (bruitage)
+  const sfx = (e: import('./bootAudio').Sfx) => { try { opts.onSfx?.(e); } catch { /* pas de son */ } };
 
   const layout = () => {
     crt?.resize(Math.round(W * dpr), Math.round(H * dpr));
@@ -135,6 +139,7 @@ export function startBoot(screen: Canvas, opts: BootOptions) {
       if (r.start < 0) {
         if (now < clock) return;
         r.start = clock;
+        sfx({ k: 'row', kind: r.kind, dur: durationOf(r) / speed });
       }
       if (r.kind === 'check') {
         const due = r.start + T.dots;
@@ -145,8 +150,9 @@ export function startBoot(screen: Canvas, opts: BootOptions) {
           r.ok = Math.max(due, at);
         } else r.ok = due;
         r.done = r.ok + T.ok;
+        sfx({ k: 'ok' });
       } else {
-        if (r.kind === 'ready') readyAt = r.start;
+        if (r.kind === 'ready' && readyAt < 0) { readyAt = r.start; sfx({ k: 'ready' }); }
         r.done = r.start + durationOf(r);
         if (r.kind !== 'ready' && now < r.done) return;
       }
@@ -219,8 +225,14 @@ export function startBoot(screen: Canvas, opts: BootOptions) {
     const now = vclock;
     const realNow = (real - t0) / 1000;
     advance(now);
+    // touches tapées depuis l'image précédente (une par lettre de la commande)
+    for (const r of rows) {
+      if (r.kind !== 'type' || r.start < 0) continue;
+      const n = Math.max(0, Math.min(r.value?.length ?? 0, Math.floor((now - r.start) / T.char)));
+      while (typedSfx < n) { typedSfx++; sfx({ k: 'key' }); }
+    }
     // extinction : après un temps sur « SYSTEM READY », ou dès le clic quand on l'attend
-    if (readyAt >= 0 && offAt < 0 && (opts.waitTap ? tapped : now >= readyAt + T.hold)) { offAt = realNow; opts.onOff(); }
+    if (readyAt >= 0 && offAt < 0 && (opts.waitTap ? tapped : now >= readyAt + T.hold)) { offAt = realNow; sfx({ k: 'off' }); opts.onOff(); }
     const on = Math.min(1, realNow / T.on);
     const off = offAt < 0 ? 0 : Math.min(1, (realNow - offAt) / T.off);
     // on ne redessine le texte (et on ne l'envoie à la carte graphique) que s'il a changé
@@ -229,7 +241,7 @@ export function startBoot(screen: Canvas, opts: BootOptions) {
     const key = `${next}|${step}|${Math.floor(now * 2.4) % 2}|${Math.floor(now * 1.4) % 2}|${readyAt >= 0}|${tapped}`;
     if (key !== lastKey) { lastKey = key; draw(now); crt?.update(); }
     crt?.render(realNow, 1 - (1 - on) * (1 - on), off * off);
-    if (t0 === real) opts.onFirstFrame?.();
+    if (t0 === real) { sfx({ k: 'on' }); opts.onFirstFrame?.(); }
     if (off >= 1) { stopped = true; crt?.dispose(); opts.onDone(); return; }
     opts.raf(frame);
   };

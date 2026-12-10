@@ -3,6 +3,8 @@ import { gsap, EASE } from '@/lib/motion';
 import { markReady } from '@/lib/ready';
 import { bootRows, startBoot, type Gate } from '@/lib/boot';
 import { armBootGuard, pcDone, pcWanted } from '@/lib/pcIntro';
+import { armBootAudio, bootSfx, type Sfx } from '@/lib/bootAudio';
+import { sound } from '@/lib/ambient';
 
 /* ───────────────────────────────────────────────────────────────
    Écran de chargement : un démarrage façon BIOS sur un vieil écran cathodique, en orange (lib/boot.ts, lib/crt.ts).
@@ -52,6 +54,7 @@ function begin(root: HTMLElement, el: HTMLDivElement, finished: () => void) {
     ended = true;
     root.classList.remove('is-loading');
     worker?.terminate();
+    sound.hold(false);   // la musique d'ambiance attend la fin du démarrage
     finished();
   };
 
@@ -64,6 +67,7 @@ function begin(root: HTMLElement, el: HTMLDivElement, finished: () => void) {
       now: () => performance.now(),
       raf: (cb) => requestAnimationFrame(cb),
       onFirstFrame: () => onFirst(!!local?.crt),
+      onSfx: bootSfx,
       onOff, onDone,
     });
   };
@@ -71,8 +75,9 @@ function begin(root: HTMLElement, el: HTMLDivElement, finished: () => void) {
     try {
       const offscreen = canvas.transferControlToOffscreen();
       worker = new Worker(new URL('../../lib/bootWorker.ts', import.meta.url), { type: 'module' });
-      worker.onmessage = (event: MessageEvent<{ type: string; crt?: boolean }>) => {
+      worker.onmessage = (event: MessageEvent<{ type: string; crt?: boolean; e?: Sfx }>) => {
         const { type, crt } = event.data;
+        if (type === 'sfx' && event.data.e) { bootSfx(event.data.e); return; }
         if (type === 'first') onFirst(!!crt);
         else if (type === 'off') onOff();
         else if (type === 'done') onDone();
@@ -150,6 +155,9 @@ const Preloader = () => {
     window.addEventListener('touchmove', hold, { capture: true, passive: false });
     window.addEventListener('keydown', holdKeys, true);
 
+    // bruitages du vieux PC : le son s'ouvre au premier clic ou à la première touche ; la musique attend la fin
+    armBootAudio();
+    sound.hold(true);
     let stop: (() => void) | null = null;
     let cancelled = false;
     if (pcWanted()) {
@@ -168,6 +176,7 @@ const Preloader = () => {
       cancelled = true;
       release();
       stop?.();
+      sound.hold(false);
       root.classList.remove('is-loading');
       markReady();
     };

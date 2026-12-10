@@ -44,14 +44,16 @@ const cleanSection = (s: string) => {
 
 // Lien de présentation (Canva, Gamma…) → adresse intégrable + nom du service.
 // Gamma n'autorise l'intégration que par /embed/<id> : ses pages /docs/ refusent d'être affichées sur un autre site.
+// Une vidéo du site (.mp4, servie depuis public/videos) : lue sur place, avec ses sous-titres (.vtt du même nom).
 const slidesOf = (url: string | null | undefined) => {
   if (!url) return null;
+  if (/\.mp4(?:[?#]|$)/i.test(url)) return { href: url, src: url, host: '', video: true };
   const gamma = url.match(/gamma\.app\/(?:docs|embed)\/(?:[^/?#]*-)?([a-z0-9]{8,})(?:[/?#]|$)/i);
   const src = gamma ? `https://gamma.app/embed/${gamma[1]}`
     : url.includes('/edit') ? url.replace('/edit', '/view?embed')
       : url.includes('?') ? `${url}&embed` : `${url}?embed`;
   const host = /canva\.com/.test(url) ? 'Canva' : gamma ? 'Gamma' : '';
-  return { href: url, src, host };
+  return { href: url, src, host, video: false };
 };
 
 // Taille du titre selon sa longueur : les titres longs restent sur quelques lignes
@@ -167,7 +169,7 @@ const CaseStudy = ({ title, status, description, tags, cover, slides, details, d
     tags.length > 0 && { label: t('gallery.field'), value: tags.slice(0, 3).join(' · ') },
     (slides || details.length > 0 || shots.length > 0) && {
       label: t('gallery.format'),
-      value: slides ? `${t('gallery.presentation')} ${slides.host}`.trim() : details.length ? t('gallery.sections', { count: details.length }) : t('gallery.shots', { count: shots.length }),
+      value: slides ? (slides.video ? t('gallery.video') : `${t('gallery.presentation')} ${slides.host}`.trim()) : details.length ? t('gallery.sections', { count: details.length }) : t('gallery.shots', { count: shots.length }),
     },
   ].filter(Boolean) as { label: string; value: React.ReactNode }[];
 
@@ -236,14 +238,19 @@ const CaseStudy = ({ title, status, description, tags, cover, slides, details, d
             <section className="case-section container-x">
               <SectionHead
                 index={next()}
-                title={t('gallery.presentation')}
-                action={(
+                title={slides.video ? t('gallery.video') : t('gallery.presentation')}
+                action={slides.video ? undefined : (
                   <a href={slides.href} target="_blank" rel="noopener noreferrer" className="btn-ghost !py-2.5 text-sm" data-reveal>
                     {t('gallery.slides')} <ExternalLink className="h-4 w-4" />
                   </a>
                 )}
               />
-              <SlidesEmbed slides={slides} title={title} cover={cover} />
+              {slides.video ? (
+                <video className="case-video" controls preload="metadata" playsInline poster={cover ?? undefined} data-reveal>
+                  <source src={slides.src} type="video/mp4" />
+                  <track kind="subtitles" srcLang="fr" label="Français" src={slides.src.replace(/\.mp4/i, '.vtt')} />
+                </video>
+              ) : <SlidesEmbed slides={slides} title={title} cover={cover} />}
             </section>
           )}
 

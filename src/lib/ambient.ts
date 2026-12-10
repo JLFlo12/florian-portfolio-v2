@@ -255,6 +255,9 @@ export function armSound() {
 
 /** Contexte audio quand le son du site est actif (bruitages de la station spatiale), sinon null :
  *  couper la musique coupe aussi les bruitages. */
+/** Vrai si le visiteur n'a pas coupé le son du site (bruitages du démarrage, lib/bootAudio). */
+export const soundWanted = () => wanted;
+
 export const liveAudio = () => (engine.playing && engine.ctx?.state === 'running' ? engine.ctx : null);
 
 export function useSound() {

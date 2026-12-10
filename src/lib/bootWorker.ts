@@ -36,6 +36,7 @@ scope.onmessage = (event) => {
       now: () => performance.now(),
       raf,
       onFirstFrame: () => scope.postMessage({ type: 'first', crt }),
+      onSfx: (e) => scope.postMessage({ type: 'sfx', e }),
       onOff: () => scope.postMessage({ type: 'off', crt }),
       onDone: () => scope.postMessage({ type: 'done' }),
     });

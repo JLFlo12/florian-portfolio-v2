@@ -21,7 +21,7 @@ const LOCAL: Record<string, string> = {
 };
 
 const LARGE = '-1600.webp';
-/** Couvertures de la même série (photos Unsplash, même étalonnage : public/thumbs/showcase) : préférées aux anciennes, qui
+/** Couvertures de la même série (photos Unsplash, même étalonnage : public/thumbs/photos) : préférées aux anciennes, qui
  *  mélangeaient captures et illustrations à icônes */
 const SERIES = new Set(['wifi', 'integratif', 'hygiene', 'supervision', 'suivi', 'cns', 'led']);
 
@@ -30,7 +30,7 @@ export const optimizeThumb = (url: string | null | undefined): string | null => 
   if (!url) return null;
   const key = LOCAL[url.split('/').pop() ?? ''];
   if (!key) return url;
-  return SERIES.has(key) ? `/thumbs/showcase/${key}${LARGE}` : `/thumbs/${key}${LARGE}`;
+  return SERIES.has(key) ? `/thumbs/photos/${key}${LARGE}` : `/thumbs/${key}${LARGE}`;
 };
 
 /** Petite version (cartes, bandeau de l'accueil) */

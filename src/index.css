@@ -547,6 +547,7 @@
   .case-files__action { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 2.25rem; height: 2.25rem; border-radius: 999px; border: 1px solid hsl(var(--border)); transition: color .3s, border-color .3s; }
   .case-files__action:hover, .case-files__action:focus-visible { color: hsl(var(--primary)); border-color: hsl(var(--primary)); }
   /* Galerie : la première image en grand, les suivantes deux par deux */
+  .case-video { display: block; width: 100%; aspect-ratio: 16 / 9; border-radius: 18px; background: #000; border: 1px solid hsl(var(--foreground) / .08); }
   .case-gallery { display: grid; gap: clamp(1.25rem, 2.5vw, 2rem) clamp(.75rem, 1.5vw, 1.25rem); }
   @media (min-width: 768px) { .case-gallery { grid-template-columns: repeat(2, minmax(0, 1fr)); } .case-gallery > :first-child { grid-column: 1 / -1; } }
   .case-shot__frame { position: relative; display: block; overflow: hidden; aspect-ratio: 4 / 3; border-radius: 18px; border: 1px solid hsl(var(--foreground) / .08); background: hsl(var(--muted)); }

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { endPc, holdBootGuard, pcWanted } from '@/lib/pcIntro';
+import { armBootAudio } from '@/lib/bootAudio';
 
 /* ───────────────────────────────────────────────────────────────
    Avant l'écran de démarrage, un vieux PC dans une pièce sombre (three/pcScene), à droite, et sa phrase à gauche, en
@@ -30,6 +31,7 @@ const PcIntro = () => {
     const el = host.current;
     if (!on || !el) return;
     holdBootGuard();   // le PC attend le visiteur : pas de garde-fou de 15 s pendant ce temps
+    armBootAudio();    // un clic sur le PC l'allume avec le son (lib/bootAudio)
     let scene: { dispose(): void } | null = null;
     let over = false;
     const timers: number[] = [];

@@ -3,15 +3,17 @@ import { gsap } from '@/lib/motion';
 import { PAPER_GLSL } from '@/components/three/paper';
 import { STAR_GLOW_GLSL } from '@/components/three/starGlow';
 import { gpuTier, maxDpr } from '@/components/three/webgl';
-import { buildParcours, starOffsetAt, type ParcoursGeo } from '@/components/creation/parcoursPath';
+import { buildParcours3, frameAt, type Parcours3 } from '@/components/creation/parcours3d';
 import { timelineAt } from './timeline';
 
 /* ═══════════════════════════════════════════════════════════════
    PARCOURS, CRÉATION, PROJETS : la scène (three.js) de la section qui suit la station (creation/CreationSection),
    pilotée par le défilement (timeline.ts). Une seule lumière la traverse : l'étoile.
-   1. Mon parcours : l'étoile (la dernière de la station, même lueur : starGlow.ts) est la tête du chemin que dessine
-      l'interface (ParcoursOverlay) ; elle est posée exactement là, à chaque image (parcoursPath), puis revient au
-      milieu de l'écran.
+   1. Mon parcours : l'étoile (la dernière de la station, même lueur : starGlow.ts) file vers les mains en traçant un
+      chemin en 3D (un trait lumineux derrière elle, des pointillés devant), à travers une poussière d'étoiles ; la
+      caméra la suit en travelling (parcours3d : chemin, vitesse, caméra ; l'interface, ParcoursOverlay, y pose les
+      étapes). À l'arrivée, la caméra s'arrête face à l'étoile, au milieu de l'écran ; quand les mains entrent, elle
+      recule en resserrant le cadre (l'étoile ne bouge pas) jusqu'au plan des mains.
    2. La création : les mains de « La Création d'Adam » entrent par les côtés, se cherchent, hésitent et se frôlent
       SANS jamais se toucher, comme sur la fresque ; l'étoile est l'étincelle entre les deux index. Puis elles se
       séparent : l'étincelle jette un dernier éclat et s'éteint, la gauche tombe en rougeoyant, la droite s'élève dans
@@ -39,7 +41,8 @@ export type CreationScene = {
 
 const FOV = 15;            // longue focale : peu de perspective
 const EMBER_Z = -18;       // les braises occupent un couloir profond, jusque loin derrière les mains
-const NIGHT = 0x0b0907;    // le fond des scènes de nuit (station, parcours)
+const NIGHT = 0x0b0907;
+const ENTER = 1.4 / 9.4;   // part de la séquence des mains pendant laquelle elles entrent (E dans la séquence)    // le fond des scènes de nuit (station, parcours)
 
 /* Photo des mains : 1 unité = 145 px ; l'origine est le milieu entre les deux index.
    HAND_SCALE : sur un écran large, la photo occupe toute la largeur quand les index se touchent, les avant-bras sortent
@@ -143,7 +146,7 @@ export function createCreation(
 ): CreationScene {
   // tout est dessiné par des shaders (photos recolorées, lueurs, braises) : ni lumières ni carte d'environnement
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: gpuTier() === 'high', alpha: false, powerPreference: 'high-performance' });
-  renderer.debug.checkShaderErrors = false;   // pas de lecture synchrone des journaux de compilation (elle fige la page)
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;   // en production, pas de lecture synchrone des journaux de compilation (elle fige la page)
   renderer.setClearColor(NIGHT, 1);
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(FOV, 1, 0.02, 80);
@@ -303,29 +306,147 @@ export function createCreation(
      entre les deux index ——— */
   const starMat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending,
-    uniforms: { uC: { value: new THREE.Vector2() }, uK: { value: 1 }, uRes: res },
+    uniforms: { uC: { value: new THREE.Vector2() }, uK: { value: 1 }, uS: { value: 1 }, uRes: res },
     vertexShader: 'void main() { gl_Position = vec4(position.xy, 0., 1.); }',
     fragmentShader: /* glsl */ `
       precision highp float;
       uniform vec2 uC, uRes;
-      uniform float uK;
+      uniform float uK, uS;
       ${STAR_GLOW_GLSL}
-      void main() { gl_FragColor = vec4(starGlow(length(gl_FragCoord.xy - uC) / uRes.y) * uK, 1.); }`,
+      void main() { gl_FragColor = vec4(starGlow(length(gl_FragCoord.xy - uC) / (uRes.y * uS)) * uK, 1.); }`,
   });
   const star = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), starMat);
   star.frustumCulled = false;
   star.renderOrder = 6;
   scene.add(star);
 
+  /* ——— Le chemin du parcours : un ruban tourné vers la caméra (largeur en px, selon la distance), trait clair et
+     lueur dorée derrière l'étoile, pointillés devant ; il s'éteint au loin et tout près de la caméra ——— */
+  const pathMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, side: THREE.DoubleSide,
+    uniforms: { uRes: res, uHead: { value: 0 }, uK: { value: 0 }, uDpr: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute vec3 aNext;
+      attribute float aSide, aLen;
+      uniform vec2 uRes;
+      uniform float uDpr;
+      varying float vLen, vSide, vDepth, vHalf, vPx;
+      void main() {
+        vec4 c0 = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+        vec4 c1 = projectionMatrix * modelViewMatrix * vec4(aNext, 1.);
+        vDepth = c0.w; vLen = aLen; vSide = aSide; vHalf = 0.; vPx = 0.;
+        if (c0.w > .05 && c1.w > .05) {
+          vec2 s0 = c0.xy / c0.w * uRes * .5, s1 = c1.xy / c1.w * uRes * .5;
+          vec2 d = s1 - s0;
+          float l = length(d);
+          vec2 n = l > 1e-4 ? vec2(-d.y, d.x) / l : vec2(0., 1.);
+          vPx = projectionMatrix[1][1] * uRes.y * .5 / c0.w;            // px par unité, à cette distance
+          vHalf = clamp(vPx * .07, 5. * uDpr, 22. * uDpr);              // demi-largeur du ruban (lueur comprise)
+          c0.xy += n * aSide * vHalf / (uRes * .5) * c0.w;
+        }
+        gl_Position = c0;
+      }`,
+    fragmentShader: /* glsl */ `
+      precision highp float;
+      uniform float uHead, uK, uDpr;
+      varying float vLen, vSide, vDepth, vHalf, vPx;
+      void main() {
+        float px = abs(vSide) * vHalf;
+        float k = uK * smoothstep(2.5, 7., vDepth) * (1. - smoothstep(45., 130., vDepth));
+        vec3 col;
+        if (vLen <= uHead) {
+          float w = clamp(vPx * .011, .75 * uDpr, 2.4 * uDpr);         // le trait s'affine au loin
+          float core = 1. - smoothstep(w - .6 * uDpr, w + .6 * uDpr, px);
+          float glow = exp(-px / (vHalf * .32)) * .3;
+          // le bout du trait, juste derrière l'étoile, se fond dans sa lueur
+          col = (vec3(1., .93, .8) * core + vec3(1., .7, .3) * glow) * (1. - smoothstep(uHead - 1.2, uHead + .2, vLen));
+        } else {
+          float dash = 1. - smoothstep(.12, .32, abs(fract(vLen / .85) - .5));
+          float w = clamp(vPx * .007, .6 * uDpr, 1.5 * uDpr);
+          col = vec3(1., .93, .8) * (1. - smoothstep(w - .5 * uDpr, w + .5 * uDpr, px)) * dash * .42;
+        }
+        gl_FragColor = vec4(col * k, 1.);
+      }`,
+  });
+  const pathGeo = new THREE.BufferGeometry();
+  const path = new THREE.Mesh(pathGeo, pathMat);
+  path.frustumCulled = false;
+  path.renderOrder = 4;
+  path.visible = false;
+  scene.add(path);
+  let parc: Parcours3 | null = null;
+  const buildPath = (g: Parcours3) => {
+    const n = g.xs.length;
+    const pos = new Float32Array(n * 6), next = new Float32Array(n * 6), side = new Float32Array(n * 2), len = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) {
+      const j = Math.min(i + 1, n - 1), h = i === n - 1 ? i - 1 : i;   // au dernier point : la direction du précédent
+      const p = [g.xs[i], g.ys[i], g.zs[i]];
+      const q = i === n - 1 ? [2 * g.xs[i] - g.xs[h], 2 * g.ys[i] - g.ys[h], 2 * g.zs[i] - g.zs[h]] : [g.xs[j], g.ys[j], g.zs[j]];
+      for (let s2 = 0; s2 < 2; s2++) {
+        pos.set(p, (i * 2 + s2) * 3);
+        next.set(q, (i * 2 + s2) * 3);
+        side[i * 2 + s2] = s2 ? 1 : -1;
+        len[i * 2 + s2] = g.ls[i];
+      }
+    }
+    const index: number[] = [];
+    for (let i = 0; i < n - 1; i++) { const a = i * 2; index.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
+    pathGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    pathGeo.setAttribute('aNext', new THREE.BufferAttribute(next, 3));
+    pathGeo.setAttribute('aSide', new THREE.BufferAttribute(side, 1));
+    pathGeo.setAttribute('aLen', new THREE.BufferAttribute(len, 1));
+    pathGeo.setIndex(index);
+  };
+
+  /* ——— Poussière d'étoiles autour du chemin : elle défile pendant le travelling et dit la vitesse ——— */
+  const DUST = 1500;
+  const dustPos = new Float32Array(DUST * 3);
+  const dustSeed = new Float32Array(DUST);
+  for (let i = 0; i < DUST; i++) {
+    let x = 0, y = 0;
+    do { x = (Math.random() - 0.5) * 56; y = (Math.random() - 0.5) * 34; } while (Math.abs(x) < 1.2 && Math.abs(y) < 1.2);
+    dustPos.set([x, y, -12 + Math.random() * 190], i * 3);
+    dustSeed[i] = Math.random();
+  }
+  const dustGeo = new THREE.BufferGeometry();
+  dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos, 3));
+  dustGeo.setAttribute('aSeed', new THREE.BufferAttribute(dustSeed, 1));
+  const dustMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uK: { value: 0 }, uScale: { value: 1 } },
+    vertexShader: /* glsl */ `
+      attribute float aSeed;
+      uniform float uScale;
+      varying float vA, vHot;
+      void main() {
+        vHot = step(.8, fract(aSeed * 7.31));
+        vec4 mv = modelViewMatrix * vec4(position, 1.);
+        vA = smoothstep(.6, 5., -mv.z) * (1. - smoothstep(35., 110., -mv.z)) * (.3 + .7 * aSeed);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = (1.1 + aSeed * 2.6) * uScale / max(-mv.z, .1);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform float uK;
+      varying float vA, vHot;
+      void main() {
+        float d = length(gl_PointCoord - .5);
+        vec3 c = mix(vec3(1., .86, .66), vec3(1., .5, .16), vHot);
+        gl_FragColor = vec4(c * (1. - smoothstep(.05, .5, d)) * vA * uK, 1.);
+      }`,
+  });
+  const dust = new THREE.Points(dustGeo, dustMat);
+  dust.frustumCulled = false;
+  dust.visible = false;
+  scene.add(dust);
+
   /* ——— Cadrage ——— */
-  let W = 1, H = 1, R = 1;
+  let W = 1, H = 1;
   let aspect = 1;
   let wide = 11;       // largeur visible au niveau des mains
   let handScale = HAND_SCALE;
   let spread = 1;      // écartement des mains avant le contact : réduit sur un écran étroit, pour qu'elles restent dans le cadre
   let reach = ((GAP_PX - TIP_GAP_PX / 2) / PX) * handScale;   // au plus près, chaque main dépasse son repère de si peu que les index restent séparés
   let outL = 6, outR = 5;   // avant d'entrer, chaque main attend hors du cadre, sur le prolongement de son avant-bras
-  let geo: ParcoursGeo | null = null;
   // Chaque main recule le long de son avant-bras : la gauche vers le bas à gauche, la droite vers la droite
   const dirL = new THREE.Vector2(-1, -0.3).normalize();
   const dirR = new THREE.Vector2(1, 0.12).normalize();
@@ -333,11 +454,11 @@ export function createCreation(
   function resize() {
     W = canvas.clientWidth || 1;
     H = canvas.clientHeight || 1;
-    geo = buildParcours(W, H);
+    const tall = W / H < 0.9;
+    if (!parc || parc.tall !== tall) { parc = buildParcours3(tall); buildPath(parc); }
     renderer.setPixelRatio(maxDpr(opts.small ? 1.5 : 1.75));
     renderer.setSize(W, H, false);
     renderer.getDrawingBufferSize(res.value);
-    R = res.value.x / W;
     rt.setSize(res.value.x, res.value.y);
     aspect = W / H;
     camera.aspect = aspect;
@@ -354,6 +475,8 @@ export function createCreation(
     shadowL.group.scale.setScalar(handScale * 1.12);   // l'ombre portée est un peu plus grande que la main
     shadowR.group.scale.setScalar(handScale * 1.12);
     emberMat.uniforms.uScale.value = renderer.getPixelRatio() * H * 0.022;
+    dustMat.uniforms.uScale.value = renderer.getPixelRatio() * H * 0.03;
+    pathMat.uniforms.uDpr.value = renderer.getPixelRatio();
   }
   const sizes = new ResizeObserver(() => { resize(); kick(); });
   sizes.observe(canvas);
@@ -419,6 +542,11 @@ export function createCreation(
   let raf = 0;
   let last = performance.now() / 1000;
   const probe = new THREE.Vector3();
+  const handQ = new THREE.Quaternion();
+  const handP = new THREE.Vector3();
+  const basis = new THREE.Matrix4();
+  const v1 = new THREE.Vector3(), v2 = new THREE.Vector3(), v3 = new THREE.Vector3();
+  const smooth01 = (x: number) => { const t = Math.min(1, Math.max(0, x)); return t * t * (3 - 2 * t); };
 
   function render() {
     raf = 0;
@@ -506,8 +634,7 @@ export function createCreation(
     emberMat.uniforms.uK.value = 0.35 * on * (1 - 0.3 * tl.emerge);
     embers.visible = on > 0.001;
 
-    // ——— caméra : elle s'approche avec les mains et respire à peine ; immobile tant qu'elles ne sont pas là (l'étoile
-    // reste exactement sur la tête du chemin) ———
+    // ——— caméra des mains : elle s'approche avec elles et respire à peine ———
     const z = dist(wide) * (1 - 0.1 * s.god - 0.03 * s.caress);
     const life = calm * on;
     const mouse = 1 - calm;   // la souris ne déplace le cadre qu'une fois les mains parties
@@ -518,17 +645,39 @@ export function createCreation(
     );
     camera.lookAt(camera.position.x, camera.position.y, z - 10);
     camera.rotation.z = Math.sin(now * 0.25) * 0.004 * life;
+
+    // ——— le travelling du parcours (parcours3d) ; quand les mains entrent, la caméra passe de son dernier plan (face à
+    // l'étoile, de près, grand angle) au plan des mains (de loin, longue focale) : l'étoile reste au centre ———
+    const fr = parc ? frameAt(parc, tl.parcours) : null;
+    const toHands = smooth01(tl.hands / ENTER);
+    if (fr && toHands < 1) {
+      handQ.copy(camera.quaternion);
+      handP.copy(camera.position);
+      basis.makeBasis(v1.set(...fr.right), v2.set(...fr.up), v3.set(-fr.fwd[0], -fr.fwd[1], -fr.fwd[2]));
+      camera.quaternion.setFromRotationMatrix(basis).slerp(handQ, toHands);
+      camera.position.set(...fr.cam).lerp(handP, toHands);
+    }
+    const fov = fr ? fr.fov + (FOV - fr.fov) * toHands : FOV;
+    if (Math.abs(camera.fov - fov) > 1e-4) { camera.fov = fov; camera.updateProjectionMatrix(); }
     camera.updateMatrixWorld();
 
-    // ——— l'étoile : sur la tête du chemin pendant le parcours (décalage de l'interface, px CSS), puis entre les index ;
-    // elle s'éteint avec l'étincelle ———
+    // ——— le chemin et la poussière : pendant le parcours ———
+    const parcK = tl.parcoursIn * (1 - tl.parcoursOut);
+    pathMat.uniforms.uHead.value = fr ? fr.headLen : 0;
+    pathMat.uniforms.uK.value = parcK;
+    path.visible = !!fr && parcK > 0.002;
+    dustMat.uniforms.uK.value = parcK * smooth01(tl.parcours / 0.08) * 0.8;
+    dust.visible = dustMat.uniforms.uK.value > 0.002;
+
+    // ——— l'étoile : la tête du chemin, puis entre les index (l'origine, où le chemin finit) ; elle s'éteint avec
+    // l'étincelle ———
     const starK = 1 - s.cut;
     starMat.uniforms.uK.value = starK;
     star.visible = starK > 0.001;
     if (star.visible) {
-      probe.set(0, 0, 0).project(camera);
-      const off = geo ? starOffsetAt(geo, tl.parcours) : { x: 0, y: 0 };
-      starMat.uniforms.uC.value.set((probe.x * 0.5 + 0.5) * res.value.x - off.x * R, (probe.y * 0.5 + 0.5) * res.value.y + off.y * R);
+      if (fr && toHands < 1) probe.set(...fr.head).project(camera); else probe.set(0, 0, 0).project(camera);
+      starMat.uniforms.uC.value.set((probe.x * 0.5 + 0.5) * res.value.x, (probe.y * 0.5 + 0.5) * res.value.y);
+      starMat.uniforms.uS.value = fr ? fr.starScale + (1 - fr.starScale) * toHands : 1;
     }
 
     opts.onFrame?.(target.s);
@@ -599,8 +748,8 @@ export function createCreation(
       canvas.removeEventListener('webglcontextlost', lost);
       textures.forEach((t) => { t.dispose(); (t.image as ImageBitmap | undefined)?.close?.(); });
       [glow, spark, wall, star, handL.mesh, handR.mesh].forEach((m) => m.geometry.dispose());
-      [sparkMat, wallMat, shadowL.mat, shadowR.mat, glowMat, emberMat, handL.mat, handR.mat, starMat].forEach((m) => m.dispose());
-      emberGeo.dispose();
+      [sparkMat, wallMat, shadowL.mat, shadowR.mat, glowMat, emberMat, handL.mat, handR.mat, starMat, pathMat, dustMat].forEach((m) => m.dispose());
+      emberGeo.dispose(); pathGeo.dispose(); dustGeo.dispose();
       rt.dispose(); paperMat.dispose(); postQuad.geometry.dispose();
       renderer.dispose();
     },

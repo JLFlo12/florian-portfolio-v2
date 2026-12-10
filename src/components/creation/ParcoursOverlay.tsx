@@ -2,78 +2,54 @@ import { forwardRef, useImperativeHandle, useLayoutEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next';
 import { PARCOURS, PARCOURS_INTRO, PARCOURS_TITLE } from '@/data/parcours';
 import type { TimelineValues } from '@/components/three/creation/timeline';
-import { buildParcours, cameraAt, lengthAt, type ParcoursGeo } from './parcoursPath';
+import { buildParcours3, frameAt, project, type Parcours3 } from './parcours3d';
 
 /* ───────────────────────────────────────────────────────────────
-   MON PARCOURS, avant les mains et les projets. L'étoile (la dernière de la station) est la tête d'un chemin qu'elle dessine
-   en descendant : un trait clair et lumineux, avec quelques boucles d'écriture à la main ; devant elle, la suite du
-   chemin en pointillés et les étapes à venir en cercles vides, leur texte éteint. Quand la tête passe une étape, son
-   point se remplit et son texte s'allume (numéro, années, titre, lieu). Tout avance au rythme du défilement, comme une
-   page (parcoursPath) ; des étoiles lointaines défilent plus lentement. Au bout, l'étoile revient au milieu, où les
-   mains vont la trouver (elle devient leur étincelle) : le parcours s'efface alors dans un flou.
+   MON PARCOURS, avant les mains et les projets. L'étoile (la dernière de la station) file vers les mains en traçant un
+   chemin en 3D, et la caméra la suit en travelling (parcours3d : chemin, vitesse, caméra ; la scène dessine le trait
+   et l'étoile). Ici, l'interface posée sur ce monde 3D : le titre au départ, puis chaque étape, un point et son texte,
+   placés sur leur point 3D, à leur taille selon la distance. Les étapes à venir sont éteintes ; quand l'étoile en passe
+   une, son point se remplit et son texte s'allume (numéro, années, titre, lieu). Au bout, l'étoile s'arrête au milieu,
+   où les mains vont la trouver (elle devient leur étincelle) : le parcours s'efface alors dans un flou.
    Mis à jour à chaque image par la scène (update), sans rendu React. Animations réduites ou sans WebGL (still) : les
    étapes l'une sous l'autre.
    ─────────────────────────────────────────────────────────────── */
 
 export type ParcoursHandle = { update: (tl: TimelineValues) => void };
 
-const FIELD = 64;     // étoiles lointaines
-const DEPTH = 0.45;   // elles défilent à cette fraction du mouvement de la caméra (profondeur)
 const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
-const px = (x: number, y: number) => `translate3d(${x.toFixed(1)}px, ${y.toFixed(1)}px, 0)`;
+const smooth = (x: number) => { const t = clamp01(x); return t * t * (3 - 2 * t); };
+const MARGIN = 14;   // px : un texte ne sort jamais de l'écran
+const REACH = 6;     // une étape s'allume quand l'étoile en est à moins de 6 unités
 
 const ParcoursOverlay = forwardRef<ParcoursHandle, { still?: boolean }>(({ still }, ref) => {
   const { i18n } = useTranslation();
   const lang = i18n.language === 'en' ? 'en' : 'fr';
   const root = useRef<HTMLDivElement>(null);
-  const svg = useRef<SVGSVGElement>(null);
-  const world = useRef<SVGGElement>(null);
-  const field = useRef<SVGGElement>(null);
-  const ahead = useRef<SVGPathElement>(null);
-  const line = useRef<SVGPathElement>(null);
-  const glow = useRef<SVGPathElement>(null);
   const intro = useRef<HTMLDivElement>(null);
-  const geo = useRef<ParcoursGeo | null>(null);
-  const dash = useRef(1);   // longueur exacte du tracé / longueur échantillonnée
+  const geo = useRef<Parcours3 | null>(null);
+  const size = useRef({ W: 1, H: 1, widths: [] as number[] });
   const last = useRef({ q: -1, cur: -2, on: false });
 
-  // géométrie, à l'ouverture et à chaque changement de taille
+  // géométrie et taille des textes, à l'ouverture et à chaque changement de taille
   useLayoutEffect(() => {
     const el = root.current;
     if (still || !el) return;
     const layout = () => {
       const W = el.clientWidth, H = el.clientHeight;
-      const s = svg.current, a = ahead.current, p = line.current, gl = glow.current, fl = field.current;
-      if (!W || !H || !s || !a || !p || !gl || !fl) return;
-      const g = buildParcours(W, H);
-      geo.current = g;
-      s.setAttribute('viewBox', `0 0 ${W} ${H}`);
-      [a, p, gl].forEach((path) => path.setAttribute('d', g.d));
-      const real = p.getTotalLength();
-      [p, gl].forEach((path) => { path.style.strokeDasharray = `${real.toFixed(1)} ${(real + 10).toFixed(1)}`; });
-      dash.current = real / g.total;
-      el.querySelectorAll<SVGCircleElement>('.pa__dot').forEach((c, k) => {
-        c.setAttribute('cx', g.steps[k][0].toFixed(1));
-        c.setAttribute('cy', g.steps[k][1].toFixed(1));
-      });
-      el.querySelectorAll<HTMLElement>('.pa-step').forEach((st, k) => st.classList.toggle('pa-step--l', g.side[k] === 'l'));
-      // étoiles lointaines, au hasard, sur toute la course (plus lente) de la caméra
-      const span = g.depth * DEPTH;
-      fl.replaceChildren(...Array.from({ length: FIELD }, () => {
-        const c = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
-        c.setAttribute('cx', ((Math.random() - 0.5) * W).toFixed(1));
-        c.setAttribute('cy', ((Math.random() - 0.5) * H + Math.random() * span).toFixed(1));
-        c.setAttribute('r', (0.5 + Math.random() * 0.8).toFixed(2));
-        c.setAttribute('opacity', (0.12 + Math.random() * 0.4).toFixed(2));
-        return c;
-      }));
+      if (!W || !H) return;
+      const tall = W / H < 0.9;
+      if (!geo.current || geo.current.tall !== tall) geo.current = buildParcours3(tall);
+      el.querySelectorAll<HTMLElement>('.pa-step').forEach((st, k) => st.classList.toggle('pa-step--l', geo.current!.side[k] === 'l'));
+      size.current = { W, H, widths: [...el.querySelectorAll<HTMLElement>('.pa-step__in')].map((n) => n.offsetWidth) };
       last.current.q = -1;   // à replacer
     };
     layout();
     const ro = new ResizeObserver(layout);
     ro.observe(el);
+    document.fonts?.ready.then(layout).catch(() => {});
     return () => ro.disconnect();
-  }, [still]);
+  }, [still, lang]);
 
   useImperativeHandle(ref, () => ({
     update(tl) {
@@ -90,31 +66,44 @@ const ParcoursOverlay = forwardRef<ParcoursHandle, { still?: boolean }>(({ still
       // le titre entre une fois la station effacée (animation jouée, pas suivie au défilement)
       const isOn = tl.parcoursIn > 0.6;
       if (isOn !== st.on) { st.on = isOn; el.classList.toggle('is-in', isOn); }
-      const g = geo.current, p = line.current, gl = glow.current, wg = world.current, fg = field.current;
-      if (on <= 0.004 || !g || !p || !gl || !wg || !fg) return;
+      const g = geo.current;
+      if (on <= 0.004 || !g) return;
       const q = clamp01(tl.parcours);
       if (Math.abs(q - st.q) < 1e-5) return;
       st.q = q;
-      // la caméra : le monde du parcours se place autour d'elle (écran = centre + monde − caméra)
-      const cam = cameraAt(g, q);
-      const ox = g.W / 2 - cam.x, oy = g.H / 2 - cam.y;
-      wg.setAttribute('transform', `translate(${ox.toFixed(1)} ${oy.toFixed(1)})`);
-      fg.setAttribute('transform', `translate(${(g.W / 2 - cam.x * DEPTH).toFixed(1)} ${(g.H / 2 - cam.y * DEPTH).toFixed(1)})`);
-      // le trait : dessiné jusqu'à la tête (l'étoile 3D est posée dessus par la scène)
-      const L = lengthAt(g, q);
-      const off = ((g.total - L) * dash.current).toFixed(1);
-      p.style.strokeDashoffset = off;
-      gl.style.strokeDashoffset = off;
-      // les textes suivent leur point ; le titre suit le monde
-      el.querySelectorAll<HTMLElement>('.pa-step').forEach((s, k) => { s.style.transform = px(ox + g.steps[k][0], oy + g.steps[k][1]); });
-      if (intro.current) intro.current.style.transform = px(ox + g.title[0], oy + g.title[1]);
-      // étapes atteintes : la tête les a passées
+      const { W, H, widths } = size.current;
+      const fr = frameAt(g, q);
+      // le titre : la caméra passe à côté
+      if (intro.current) {
+        const p = project(fr, g.title, W, H, 13);
+        // il s'efface en grandissant, avant de sortir de l'écran
+        const a = smooth((p.z - 7) / 5);
+        intro.current.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) scale(${Math.min(p.k, 1.3).toFixed(3)})`;
+        intro.current.style.opacity = a.toFixed(3);
+      }
+      // les étapes : sur leur point, plus grandes en approchant ; elles naissent au loin et s'effacent une fois passées
       let cur = -1;
-      g.marks.forEach((m, k) => { if (L >= m - 1) cur = k; });
+      // une étape s'allume quand l'étoile arrive sur elle (le texte est alors à bonne distance), et reste allumée
+      // jusqu'à ce que la caméra la dépasse
+      g.stepLen.forEach((m, k) => { if (fr.headLen >= m - REACH) cur = k; });
+      el.querySelectorAll<HTMLElement>('.pa-step').forEach((s, k) => {
+        const p = project(fr, g.steps[k], W, H);
+        const a = smooth((48 - p.z) / 20) * smooth((p.z - 2.2) / 3.5);
+        if (a < 0.003) { if (s.style.visibility !== 'hidden') s.style.visibility = 'hidden'; return; }
+        if (s.style.visibility) s.style.visibility = '';
+        const k2 = Math.min(Math.max(p.k, 0.32), 1.25);
+        s.style.transform = `translate3d(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px, 0) scale(${k2.toFixed(3)})`;
+        s.style.opacity = a.toFixed(3);
+        // le texte reste dans l'écran (le point, lui, ne bouge pas)
+        const w = ((widths[k] ?? 0) + 26) * k2;
+        const left = g.side[k] === 'l';
+        const dx = left ? Math.max(0, MARGIN - (p.x - w)) : Math.min(0, W - MARGIN - (p.x + w));
+        const inner = s.lastElementChild as HTMLElement | null;
+        if (inner) inner.style.transform = dx ? `translateX(${(dx / k2).toFixed(1)}px)` : '';
+      });
       if (cur === st.cur) return;
       st.cur = cur;
       el.querySelectorAll('.pa-step').forEach((s, k) => s.classList.toggle('is-reached', k <= cur));
-      el.querySelectorAll('.pa__dot').forEach((d, k) => d.classList.toggle('is-reached', k <= cur));
     },
   }), [still]);
 
@@ -147,21 +136,13 @@ const ParcoursOverlay = forwardRef<ParcoursHandle, { still?: boolean }>(({ still
         <ol>{PARCOURS.map((s, k) => <li key={k}>{`${s.when[lang]} : ${s.title[lang]}, ${s.place[lang]}`}</li>)}</ol>
       </div>
       <div ref={root} className="pa" style={{ opacity: 0, visibility: 'hidden' }} aria-hidden="true">
-        <svg ref={svg} className="pa__svg">
-          <g ref={field} className="pa__field" />
-          <g ref={world}>
-            <path ref={ahead} className="pa__ahead" />
-            <path ref={glow} className="pa__glow" />
-            <path ref={line} className="pa__line" />
-            {PARCOURS.map((_, k) => <circle key={k} className="pa__dot" r="7" />)}
-          </g>
-        </svg>
         <div ref={intro} className="pa__intro">
           <p className="pa__eyebrow">{PARCOURS_INTRO[lang]}</p>
           <p className="pa__title">{title}</p>
         </div>
         {PARCOURS.map((s, k) => (
           <div key={k} className="pa-step">
+            <i className="pa-step__dot" />
             <div className="pa-step__in">
               <p className="pa-step__meta"><span>{num(k)}</span> {s.when[lang]}</p>
               <p className="pa-step__title">{s.title[lang]}</p>

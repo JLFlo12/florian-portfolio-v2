@@ -2,8 +2,8 @@
    Parcours, création, projets : la timeline du défilement de la section qui suit la station sur l'accueil
    (creation/CreationSection), partagée par la scène (CreationScene) et l'interface (ParcoursOverlay, ProjectsList).
    Tout est compté en hauteurs d'écran (vh) défilées depuis le haut de la section.
-   1. MON PARCOURS : la dernière étoile de la station dessine le chemin en descendant, au rythme de la page (1 px de
-      défilement = 1 px de chemin), puis revient au milieu de l'écran ;
+   1. MON PARCOURS : la dernière étoile de la station file vers les mains en traçant un chemin en 3D, suivie par la
+      caméra en travelling (parcours3d) ; elle s'arrête au milieu de l'écran ;
    2. LA CRÉATION : les mains de « La Création d'Adam » entrent par les côtés, se cherchent, hésitent et se frôlent :
       l'étoile devient l'étincelle entre les deux index ; puis elles se séparent (la gauche tombe, la droite monte) ;
    3. MES PROJETS : la liste sort de l'étincelle, un pas de défilement par projet (BAND) ;
@@ -11,7 +11,7 @@
    ─────────────────────────────────────────────────────────────── */
 
 const PARCOURS_AT = 18;     // le chemin commence : la station s'est effacée
-const PARCOURS_VH = 270;    // = la descente du chemin (2,7 hauteurs d'écran)
+const PARCOURS_VH = 420;    // le travelling : 4,2 hauteurs d'écran (270 avant le 2026-12-10 : « trop rapide »)
 
 /** Les mains (vh) : elles entrent quand l'étoile est revenue au milieu. Leur séquence (CreationScene) dure 9,4 temps :
  *  1,4 pour entrer, puis elles se cherchent ; elles se séparent à 6,4 et sont parties 2,75 temps plus tard. */

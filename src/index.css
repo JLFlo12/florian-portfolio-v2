@@ -927,23 +927,20 @@
   .creation--still .creation__stage { position: relative; height: auto; }
 
   /* ——— Accueil : MON PARCOURS, avant les mains (creation/ParcoursOverlay) ———
-     L'étoile dessine un chemin en descendant : trait clair et lumineux derrière elle, pointillés devant ; les étapes
-     à venir sont des cercles vides et leur texte reste éteint ; passées, le point se remplit et le texte s'allume
-     (numéro et années, puis le titre, puis le lieu : 90 ms d'écart, ease-out). */
+     L'étoile file vers les mains en traçant un chemin en 3D (le trait est dessiné par la scène) ; la caméra la suit.
+     Ici, posés sur le monde 3D : le titre au départ, puis les étapes (un point et son texte). À venir : point vide,
+     texte éteint ; passée : le point se remplit et le texte s'allume (numéro et années, puis le titre, puis le lieu :
+     90 ms d'écart, ease-out). */
   .pa { position: absolute; inset: 0; z-index: 2; pointer-events: none; color: rgb(var(--b-cream)); }
-  .pa__svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; will-change: transform; }   /* sa propre couche : le trait qui avance ne fait repeindre qu'elle */
-  .pa__field circle { fill: rgb(var(--b-cream)); }   /* étoiles lointaines : elles défilent moins vite */
-  .pa__ahead { fill: none; stroke: rgb(var(--b-cream) / .4); stroke-width: 2; stroke-linecap: round; stroke-dasharray: 0 9; }
-  .pa__line { fill: none; stroke: rgb(var(--b-cream)); stroke-width: 3.5; stroke-linecap: round; stroke-linejoin: round; }
-  .pa__glow { fill: none; stroke: rgb(var(--b-gold) / .16); stroke-width: 14; stroke-linecap: round; stroke-linejoin: round; }
-  .pa__dot {
-    fill: hsl(var(--background)); stroke: rgb(var(--b-cream) / .75); stroke-width: 1.5; paint-order: stroke;
-    transform-box: fill-box; transform-origin: center; transition: fill .5s, stroke .5s, stroke-width .5s, transform .7s var(--ease-out);
+  .pa-step__dot {
+    position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; border-radius: 50%;
+    background: hsl(var(--background)); border: 1.5px solid rgb(var(--b-cream) / .75);
+    transition: background-color .5s, border-color .5s, box-shadow .7s, transform .7s var(--ease-out);
   }
-  .pa__dot.is-reached { fill: rgb(var(--b-cream)); stroke: hsl(var(--background)); stroke-width: 6; transform: scale(1.25); }
+  .pa-step.is-reached .pa-step__dot { background: rgb(var(--b-cream)); border-color: rgb(var(--b-cream)); transform: scale(1.25); box-shadow: 0 0 0 5px hsl(var(--background)), 0 0 22px 6px rgb(var(--b-gold) / .45); }
 
-  /* le titre, en haut à gauche au départ ; il remonte avec la page */
-  .pa__intro { position: absolute; left: 0; top: 0; will-change: transform; }
+  /* le titre, en haut à gauche de l'étoile au départ ; la caméra passe à côté */
+  .pa__intro { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform, opacity; }
   .pa__eyebrow { margin: 0; font: 400 .78rem/1.2 "Departure Mono", monospace; text-transform: uppercase; letter-spacing: .04em; color: rgb(var(--b-cream) / .7); }
   .pa__title {
     margin: .9rem 0 0; font-family: "Hubot Sans", "Arial Black", system-ui, sans-serif; font-weight: 800; font-stretch: 100%;
@@ -953,8 +950,8 @@
   .pa.is-in .pa__intro > * { opacity: 1; translate: 0 0; filter: none; transition: opacity .9s var(--ease-out), translate 1.2s var(--ease-out), filter .9s var(--ease-out); }
   .pa.is-in .pa__intro > :nth-child(2) { transition-delay: .12s; }
 
-  /* une étape, posée sur son point par la caméra ; texte à droite du point (ou à gauche, aligné à droite) */
-  .pa-step { position: absolute; left: 0; top: 0; width: 0; height: 0; will-change: transform; }
+  /* une étape, posée sur son point 3D (à sa taille selon la distance) ; texte à droite du point (ou à gauche, aligné à droite) */
+  .pa-step { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform, opacity; }
   .pa-step__in { position: absolute; left: 26px; top: -.62rem; width: max-content; max-width: min(27rem, 34vw); }
   .pa-step--l .pa-step__in { left: auto; right: 26px; text-align: right; }
   .pa-step__in > * { opacity: .24; translate: 0 .35rem; transition: opacity .45s, translate .45s; }

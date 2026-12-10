@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { hashSeed, makeRng } from '../utils/rng';
+import { CANOPY, CARGO, NOSE_PROFILE, NOSE_TIP, PORTHOLES, SAS, hullPatch, noseRadius, onHull } from './hull';
 
 const ORANGE = 0xe58a32;
 const ORANGE_BRIGHT = 0xffb45b;
@@ -89,6 +90,7 @@ export class ShipModel {
   private model = new THREE.Group();
   private habitat = new THREE.Group();
   private dish = new THREE.Group();
+  private windowsGroup = new THREE.Group();
   private plumes: { mesh: THREE.Mesh; material: THREE.ShaderMaterial; main: boolean }[] = [];
   private glow: THREE.MeshStandardMaterial;
   private engineLight: THREE.PointLight;
@@ -118,6 +120,8 @@ export class ShipModel {
     const paint = mat(new THREE.MeshStandardMaterial({ color: ORANGE, metalness: 0.35, roughness: 0.5 }));
     const cells = mat(new THREE.MeshStandardMaterial({ map: cellMap, metalness: 0.7, roughness: 0.3 }));
     const windows = mat(new THREE.MeshStandardMaterial({ color: 0x1a1410, emissive: 0xffd9a0, emissiveIntensity: 2.4 }));
+    // Vitres de l'habitacle : éclairage intérieur tamisé, plus discret que les hublots de l'anneau
+    const cabin = mat(new THREE.MeshStandardMaterial({ color: 0x0c0e12, emissive: 0xffd2a0, emissiveIntensity: 0.55, metalness: 0.6, roughness: 0.12 }));
     const strip = mat(new THREE.MeshStandardMaterial({ color: 0x1a0f05, emissive: ORANGE, emissiveIntensity: 3 }));
     this.beacons = mat(new THREE.MeshStandardMaterial({ color: 0x1a0f05, emissive: ORANGE_BRIGHT, emissiveIntensity: 4 }));
     this.glow = mat(new THREE.MeshStandardMaterial({ color: 0x120a04, emissive: ORANGE_BRIGHT, emissiveIntensity: 0.4 }));
@@ -150,14 +154,31 @@ export class ShipModel {
     }
 
     // ── Module de commandement (avant) ──
-    const noseProfile = [[0, 0], [1.2, 0.5], [2.3, 2.0], [3.0, 4.2], [3.3, 7.2], [3.3, 11], [2.7, 12.4], [1.6, 13]]
-      .map(([r, y]) => new THREE.Vector2(r, y));
-    add(geo(new THREE.LatheGeometry(noseProfile, 32).rotateX(Math.PI / 2)), hull, 0, 0, -38);
-    add(tube(3.34, 3.34, 0.32, 32), windows, 0, 0, -31.6);
-    add(tube(3.34, 3.34, 0.2, 32), windows, 0, 0, -30.4);
+    const noseProfile = NOSE_PROFILE.map(([r, y]) => new THREE.Vector2(r, y));
+    add(geo(new THREE.LatheGeometry(noseProfile, 48).rotateX(Math.PI / 2)), hull, 0, 0, NOSE_TIP);
     add(tube(3.35, 3.35, 0.9, 32), paint, 0, 0, -28.2);
     add(geo(new THREE.BoxGeometry(2.2, 0.9, 3.2)), dark, 0, 3.2, -30.5);
-    add(geo(new THREE.BoxGeometry(1.7, 0.25, 0.1)), windows, 0, 3.3, -32.12);
+
+    // ── Vitres : exactement là où l'intérieur a ses ouvertures (voir hull.ts) ──
+    // Groupe à part : on le cache quand on marche à bord, sinon on verrait le dos des vitres.
+    this.model.add(this.windowsGroup);
+    const noseOut = (z: number) => noseRadius(z) + 0.03;
+    for (const [z0, z1] of CANOPY.rows) for (const [t0, t1] of CANOPY.columns) add(geo(hullPatch(noseOut, 0, z0, z1, t0, t1, false, 3, 6)), cabin, 0, 0, 0, this.windowsGroup);
+    for (const [t0, t1] of [CANOPY.columns[0], CANOPY.columns[6]]) add(geo(hullPatch(noseOut, 0, CANOPY.side[0], CANOPY.side[1], t0, t1, false, 3, 6)), cabin, 0, 0, 0, this.windowsGroup);
+    add(geo(hullPatch(noseOut, 0, -37.75, -37.05, -1.2, 1.2, false, 3, 10)), cabin, 0, 0, 0, this.windowsGroup);
+    const porthole = geo(new THREE.CircleGeometry(1, 20));
+    const rim = geo(new THREE.TorusGeometry(1.18, 0.16, 6, 20));
+    for (const p of PORTHOLES) {
+      const { position, normal } = onHull(p.cx, p.rExt + 0.02, p.theta, p.z);
+      const glass = add(porthole, cabin, 0, 0, 0, this.windowsGroup);
+      glass.position.copy(position);
+      glass.scale.setScalar(p.size);
+      glass.lookAt(position.clone().add(normal));
+      const frame = add(rim, dark, 0, 0, 0, this.windowsGroup);
+      frame.position.copy(position);
+      frame.scale.setScalar(p.size);
+      frame.lookAt(position.clone().add(normal));
+    }
 
     // Perche de capteurs
     add(tube(0.13, 0.2, 9, 8), dark, 0, 0, -42.5);
@@ -201,6 +222,19 @@ export class ShipModel {
       add(tube(1.65, 1.2, 0.9, 16), dark, x, y, 5.45);
       add(tube(1.68, 1.68, 0.14, 16), strip, x, y, -1.2);
     }
+    // Tunnels qui relient la poutre aux deux laboratoires latéraux (on y passe à pied)
+    for (const side of [-1, 1]) add(geo(new THREE.CylinderGeometry(1.05, 1.05, 0.9, 16).rotateZ(Math.PI / 2)), dark, side * 1.95, 0, 1);
+
+    // ── Sas, côté tribord ──
+    const sasLength = SAS.x1 - SAS.x0;
+    add(geo(new THREE.CylinderGeometry(SAS.r, SAS.r, sasLength, 24).rotateZ(Math.PI / 2)), hull, (SAS.x0 + SAS.x1) / 2, 0, SAS.z);
+    add(geo(new THREE.CylinderGeometry(SAS.r + 0.05, SAS.r + 0.05, 0.3, 24).rotateZ(Math.PI / 2)), paint, SAS.x1 - 0.2, 0, SAS.z);
+    add(geo(new THREE.CylinderGeometry(0.8, 0.8, 0.12, 24).rotateZ(Math.PI / 2)), dark, SAS.x1 + 0.05, 0, SAS.z);
+
+    // ── Soute, entre les réservoirs et la propulsion ──
+    const cargoLength = CARGO.z1 - CARGO.z0;
+    add(tube(CARGO.r, CARGO.r, cargoLength, 24), hull, 0, 0, (CARGO.z0 + CARGO.z1) / 2);
+    for (const z of [CARGO.z0 + 0.12, CARGO.z1 - 0.12]) add(tube(CARGO.r + 0.06, CARGO.r + 0.06, 0.24, 24), dark, 0, 0, z);
 
     // ── Antenne principale ──
     this.dish.position.set(0, 2, -20.5);
@@ -408,6 +442,11 @@ export class ShipModel {
     this.engineLight.intensity = p * 450;
     // Feux à éclats, un bref éclair toutes les 2 s
     this.beacons.emissiveIntensity = 1.2 + (time % 2 < 0.09 ? 9 : 0);
+  }
+
+  /** À bord, les vitres extérieures sont cachées : on regarde dehors à travers leur emplacement. */
+  setInterior(on: boolean) {
+    this.windowsGroup.visible = !on;
   }
 
   dispose() {

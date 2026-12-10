@@ -482,7 +482,8 @@ export class Game {
     if (this.inside === on || (on && (this.jump || this.photo || this.mode !== 'play'))) return;
     this.inside = on;
     this.interiorPass.enabled = on;
-    this.shipModel.group.visible = !on;
+    // La maquette reste affichée : par les hublots on voit l'anneau tourner, l'antenne, les radiateurs
+    this.shipModel.setInterior(on);
     this.dust.lines.visible = !on;
     this.input.autoLock = on;
     this.scanner.cancel();
@@ -803,8 +804,9 @@ export class Game {
     }, this.time, this.sunLocal, alarm, 1.05 / this.renderer.toneMappingExposure);
     if (stepped) this.audio.step();
 
-    // La caméra de l'espace regarde dans la même direction que le joueur, depuis la passerelle
-    this.camera.position.set(0, 4, -30).applyQuaternion(this.ship.quaternion);
+    // L'intérieur est à l'échelle de la maquette (1 unité = 1 m) : la caméra de l'espace se place
+    // exactement où se tient le joueur dans la coque, et regarde dans la même direction.
+    this.camera.position.copy(this.interior.camera.position).applyQuaternion(this.ship.quaternion);
     this.camera.quaternion.copy(this.ship.quaternion).multiply(this.interior.camera.quaternion);
     if (this.camera.fov !== this.interior.camera.fov) { this.camera.fov = this.interior.camera.fov; this.camera.updateProjectionMatrix(); }
 
@@ -941,7 +943,9 @@ export class Game {
     // Pendant la charge d'un saut, le champ de vision s'étire comme à très haute vitesse
     const charge = this.jump && !this.jump.done ? Math.pow(this.jump.t / JUMP_SECONDS, 2) : 0;
     this.shipModel.group.quaternion.copy(ship.quaternion);
-    this.shipModel.update(step, this.time, playing ? Math.max(ship.power, charge * 1.5) : 0.04, ship.yawRate, ship.pitchRate, ship.surge);
+    // À bord, pas d'inclinaison visuelle : la coque doit rester alignée avec l'intérieur
+    const lean = this.inside ? 0 : 1;
+    this.shipModel.update(step, this.time, playing ? Math.max(ship.power, charge * 1.5) : 0.04, ship.yawRate * lean, ship.pitchRate * lean, ship.surge * lean);
     if (this.mode !== 'ending' && !this.inside) this.chase.update(dt, ship.quaternion, Math.max(speed / 3200, charge * 2.5), piloting ? ship.surge : 0, (piloting && ship.boosting) || charge > 0.2, this.time);
 
     // Origine flottante : le vaisseau reste en (0,0,0), c'est l'univers qui se déplace autour de lui.
@@ -984,7 +988,7 @@ export class Game {
 
     this.audio.update({
       power: piloting ? ship.power : 0.03, dread: this.mode === 'menu' ? 0 : this.dread, speed: Math.min(speed / 3200, 1.5),
-      inside: this.inside ? THREE.MathUtils.clamp(1 - Math.abs(this.interior.z - 21) / 14, 0, 1) : undefined,
+      inside: this.inside ? THREE.MathUtils.clamp(1 - Math.abs(this.interior.z - 27) / 12, 0, 1) : undefined,
     });
     this.updateHud(dt, speed);
   };

@@ -81,10 +81,15 @@ déformation des étoiles sortent de ce même calcul. Gravité, zone de radiatio
 dilatation temporelle affichée.
 
 **L'intérieur du vaisseau.** La touche E fait quitter le poste de pilotage : on marche à la première
-personne sur le pont d'AETHER-01. Neuf lieux : passerelle, coursive, quartiers, cryogénie, laboratoire,
-salle commune, sas, soute, salle des machines. Douze choses à examiner, dont les textes changent quand
-l'enquête avance. Les hublots sont de vrais trous dans les cloisons : on y voit l'espace réel, le trou
-noir ou la planète devant laquelle le vaisseau se trouve, et la lumière de l'étoile entre par là.
+personne dans AETHER-01, à l'échelle exacte de la maquette (1 unité = 1 m) : on marche dans la vraie coque.
+Passerelle vitrée dans le nez, salle commune, coursive dans la poutre centrale (2,6 m de diamètre),
+quartiers dans le moyeu de l'anneau, sas latéral, laboratoire et cryogénie dans les modules latéraux,
+soute, salle des machines autour du réacteur. Douze choses à examiner, dont les textes changent quand
+l'enquête avance. Les volumes et les vitres sont décrits une seule fois dans `ship/hull.ts` pour la maquette
+et l'intérieur : chaque vitre vue du dedans est éclairée vue du dehors. Par ces vrais trous on voit l'espace
+réel, le trou noir, et le vaisseau lui-même à sa vraie place (l'anneau qui tourne derrière le hublot des
+quartiers, l'antenne). La lumière de l'étoile entre par là. Textures, éclairage et objets sont générés
+par code (aucun fichier externe), avec un ombrage de contact cuit dans les sommets.
 Pendant ce temps le vaisseau continue sur sa lancée, et une alarme se déclenche s'il dérive vers l'horizon.
 
 **Une histoire à remonter.** Un signal de détresse mène de la balise Écho-1 à l'épave de l'expédition
@@ -127,8 +132,9 @@ Par rapport au cahier des charges :
 
 Autres limites connues :
 
-- Intérieur : un seul pont, construit en volumes simples (pas de modèles détaillés ni de portes animées).
-  Il ne correspond pas à la forme extérieure du vaisseau, et on ne peut pas sortir en scaphandre.
+- Intérieur : un seul niveau (l'anneau, le compartiment 4 et le module du dessous ne se visitent pas),
+  portes toujours ouvertes, et on ne peut pas sortir en scaphandre. La gravité est la même partout,
+  alors qu'en vrai seul l'anneau en aurait.
 - Collisions : sphères simples pour les planètes, aucune pour les astéroïdes, les épaves et le Témoin,
   qu'on traverse. Rapier n'est pas utilisé.
 - Le bord de la zone de lentille gravitationnelle peut se deviner sur le fond étoilé quand on regarde

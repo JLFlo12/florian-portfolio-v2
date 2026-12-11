@@ -41,7 +41,7 @@ const AZ0 = 0.62;    // de trois quarts, depuis la droite : le PC regarde sa phr
 const EL0 = 0.16;    // un peu d'en haut
 const SCREEN_LIGHT = 1.35;   // la lumière de l'écran allumé : la seule vraie lumière de la pièce (2026-11-27 ; plus forte
                              // le 2026-12-10 : « plus sombre, avec la lumière de l'écran qui sort et tape sur le clavier »)
-const GLOW_PANEL = 2.2;      // la même, venue de toute la surface du verre (lumière rectangulaire, 2026-12-10)
+const GLOW_PANEL = 1.1;      // la même, venue de toute la surface du verre (lumière rectangulaire, 2026-12-10)
 const BEAM = 0.55;           // le faisceau visible dans la fumée, de l'écran au clavier
 
 const COLORS = { desk: 0x251f1a };
@@ -293,15 +293,16 @@ const MIST_FRAG = /* glsl */ `
    (2026-12-10). Plus dense au cœur (là où on regarde à travers le plus de fumée), il s'éteint en s'éloignant de l'écran,
    et des volutes de poussière y passent lentement. ——— */
 const BEAM_VERT = /* glsl */ `
-  uniform float uLen;
+  attribute float aT;
+  attribute float aA;
   varying vec3 vN;
   varying vec3 vV;
   varying vec3 vW;
   varying float vT;
   varying float vA;
   void main() {
-    vT = 0.5 - position.y / uLen;   // 0 contre le verre, 1 au bout
-    vA = atan(position.z, position.x);   // l'angle autour de l'axe : les rayons
+    vT = aT;   // 0 contre le verre, 1 au bout
+    vA = aA;   // l'angle autour de l'axe : les rayons
     vec4 w = modelMatrix * vec4(position, 1.0);
     vW = w.xyz;
     // en repère caméra : la normale passe par normalMatrix (le cône est étiré différemment en largeur et en hauteur)
@@ -382,7 +383,7 @@ class FlarePass extends Pass {
                + vec3(1., .7, .42) * ghost(uSrc + axis * 1.32, .07) * .022
                + vec3(.85, .5, .3) * ghost(uSrc + axis * 1.7, .02) * .045
                + vec3(1., .62, .36) * ghost(uSrc + axis * 2.15, .11) * .014;
-        gl_FragColor = vec4(base + (streak * .45 + g * .7) * uK, 1.);
+        gl_FragColor = vec4(base + (streak * .3 + g * .6) * uK, 1.);
       }`,
     depthTest: false, depthWrite: false,
   });
@@ -399,11 +400,11 @@ class FlarePass extends Pass {
     this.quad.material = this.bright;
     renderer.setRenderTarget(this.a);
     this.quad.render(renderer);
-    // étirées à l'horizontale : pas de 1, 3, 9 puis 27 pixels (en petit)
+    // étirées à l'horizontale : pas de 1, 3 puis 8 pixels (en petit ; plus long, elle barrait toute l'image)
     this.blur.uniforms.uTexel.value.set(1 / this.a.width, 1 / this.a.height);
     this.quad.material = this.blur;
     let from = this.a, to = this.b;
-    for (const step of [1, 3, 9, 27]) {
+    for (const step of [1, 3, 8]) {
       this.blur.uniforms.tDiffuse.value = from.texture;
       this.blur.uniforms.uStep.value = step;
       renderer.setRenderTarget(to);
@@ -536,7 +537,8 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
      devant ») : l'écran allumé est la vraie lumière (un projecteur très large posé contre le verre, tourné vers l'avant
      et le bas, qui décroît doucement : il éclaire le clavier, l'avant du socle et le bureau devant ; le cadre de l'écran
      reste dans l'ombre) ; une lampe à peine allumée en haut pour la forme du PC, un contre-jour qui détache les bords ——— */
-  const screenLight = new THREE.SpotLight(0xffb27a, SCREEN_LIGHT, 1.8, 1.2, 1, 1.4);
+  // un cône serré sur le clavier (2026-12-11 : trop large, il brûlait le rebord de l'unité centrale juste dessous)
+  const screenLight = new THREE.SpotLight(0xffb27a, SCREEN_LIGHT, 1.8, 0.62, 0.85, 1.4);
   // ses ombres (2026-12-10) : les touches et le clavier portent leur ombre vers l'avant, le socle sur le bureau
   screenLight.castShadow = true;
   screenLight.shadow.mapSize.set(low ? 512 : 1024, low ? 512 : 1024);
@@ -668,23 +670,48 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
     const kbTop = kb ? new THREE.Vector3((kb.min.x + kb.max.x) / 2, kb.max.y, (kb.min.z + kb.max.z) / 2) : S.clone().addScaledVector(N, 0.5).add(new THREE.Vector3(0, -0.3, 0));
     const kbHalf = kb ? (kb.max.x - kb.min.x) / 2 : 0.25;
     screenLight.position.copy(S).addScaledVector(N, 0.02);
-    // le faisceau : un cône tronqué du verre (sa taille) au clavier (sa largeur), un peu au-delà ; section arrondie
+    // le faisceau : un tronc de cône posé À PLAT sur le verre (son anneau de départ est dans le plan du verre : rien ne
+    // traverse l'écran) et qui s'ouvre jusqu'au clavier (sa largeur), un peu au-delà ; section arrondie
     {
       const D = kbTop.clone().sub(S);
-      const L = D.length() * 1.2;
+      const L = D.length() * 1.15;
       D.normalize();
-      const hw = VIS.w / 0.9 / 2, hh = VIS.h / 0.9 / 2;
-      const spread = 1 + ((kbHalf * 0.92) / hw - 1) * 1.2;
+      const right = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), N).normalize();
+      const up = new THREE.Vector3().crossVectors(N, right).normalize();
+      const hw = (VIS.w / 0.9 / 2) * 0.8, hh = (VIS.h / 0.9 / 2) * 0.8;
+      // au bout : une ellipse perpendiculaire au faisceau, large comme le clavier
+      const fx = right.clone().addScaledVector(D, -right.dot(D)).normalize();
+      const fy = new THREE.Vector3().crossVectors(D, fx).normalize();
+      const farR = kbHalf * 1.05, farH = farR * 0.62;
+      const near0 = S.clone().addScaledVector(N, 0.004);
+      const far0 = S.clone().addScaledVector(D, L);
+      const K = 48, RINGS = 12;
+      const pos: number[] = [], ts: number[] = [], as: number[] = [], idx: number[] = [];
+      const pn = new THREE.Vector3(), pf = new THREE.Vector3(), p = new THREE.Vector3();
+      for (let r = 0; r <= RINGS; r++) {
+        const t = r / RINGS;
+        for (let k = 0; k <= K; k++) {
+          const a = (k / K) * Math.PI * 2, c = Math.cos(a), sn = Math.sin(a);
+          pn.copy(near0).addScaledVector(right, c * hw).addScaledVector(up, sn * hh);
+          pf.copy(far0).addScaledVector(fx, c * farR).addScaledVector(fy, sn * farH);
+          p.lerpVectors(pn, pf, t);
+          pos.push(p.x, p.y, p.z);
+          ts.push(t);
+          as.push(a);
+        }
+      }
+      for (let r = 0; r < RINGS; r++) for (let k = 0; k < K; k++) {
+        const i = r * (K + 1) + k, j = i + K + 1;
+        idx.push(i, j, i + 1, i + 1, j, j + 1);
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute('aT', new THREE.Float32BufferAttribute(ts, 1));
+      g.setAttribute('aA', new THREE.Float32BufferAttribute(as, 1));
+      g.setIndex(idx);
+      g.computeVertexNormals();
       beam.geometry.dispose();
-      beam.geometry = new THREE.CylinderGeometry(1, spread, L, 48, 1, true);
-      beamMat.uniforms.uLen.value = L;
-      const ax = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), N).normalize();   // la droite de l'écran
-      const yAxis = D.clone().negate();
-      const xAxis = ax.clone().addScaledVector(yAxis, -ax.dot(yAxis)).normalize();
-      const zAxis = new THREE.Vector3().crossVectors(xAxis, yAxis).normalize();
-      beam.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis));
-      beam.scale.set(hw, 1, hh);
-      beam.position.copy(S).addScaledVector(N, 0.006).addScaledVector(D, L / 2);
+      beam.geometry = g;
       beam.visible = true;
     }
     glowPanel.position.copy(S).addScaledVector(N, 0.004);
@@ -744,7 +771,7 @@ export function createPcScene(host: HTMLElement, opts: PcSceneOptions): PcScene 
   scene.add(mist);
   // le faisceau (placé et orienté une fois le modèle chargé : du verre vers le clavier)
   const beamMat = new THREE.ShaderMaterial({
-    uniforms: { uNoise: { value: noise }, uTime: { value: 0 }, uK: { value: 0 }, uLen: { value: 1 }, uColor: { value: new THREE.Color(0xffa45e) } },
+    uniforms: { uNoise: { value: noise }, uTime: { value: 0 }, uK: { value: 0 }, uColor: { value: new THREE.Color(0xffa45e) } },
     vertexShader: BEAM_VERT, fragmentShader: BEAM_FRAG,
     side: THREE.DoubleSide, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
   });

@@ -1588,6 +1588,14 @@
   transition: opacity 1.2s var(--ease-out), filter 1.2s var(--ease-out), transform 1.2s var(--ease-out); transition-delay: calc(var(--i, 0) * 95ms);
 }
 .pc-intro.is-title .pc-intro__line { opacity: 1; filter: none; transform: none; }
+/* le flou lumineux (2026-12-11) : derrière chaque ligne rayée, la même ligne pleine et floue, comme la lueur d'un tube
+   cathodique qui déborde des lettres et comble les rayures ; puis un halo orangé plus large */
+.pc-intro__line { position: relative; }
+.pc-intro__line::before {
+  content: attr(data-text); position: absolute; left: 0; top: 0; z-index: -1; padding-right: .14em; pointer-events: none;
+  color: rgb(255 196 140 / .5); filter: blur(.11em);
+  text-shadow: 0 0 .35em rgb(255 150 70 / .7), 0 0 .9em rgb(255 110 40 / .45);
+}
 .pc-intro__hint {
   margin: 2.4em 0 0; font-family: "Hubot Sans", system-ui, sans-serif; font-style: italic; font-weight: 600; font-stretch: 112%;
   font-size: clamp(.72rem, .95vw, .95rem); letter-spacing: .18em; text-transform: uppercase;

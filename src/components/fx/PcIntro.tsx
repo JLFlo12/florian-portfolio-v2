@@ -99,7 +99,7 @@ const PcIntro = () => {
         {/* --fit : la ligne la plus longue, pour que chacune tienne sur une ligne */}
         <p className="pc-intro__title" style={{ '--fit': Math.max(...copy.lines.map((l) => l.length)) } as CSSProperties}>
           {copy.lines.map((line, i) => (
-            <span key={line} className="pc-intro__line" style={{ '--i': i } as CSSProperties}>
+            <span key={line} className="pc-intro__line" data-text={line} style={{ '--i': i } as CSSProperties}>
               <span className="pc-intro__ink">{line}</span>
             </span>
           ))}
